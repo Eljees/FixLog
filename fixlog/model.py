@@ -104,11 +104,11 @@ def configuration(c):
             ident = scoped(link["ref"], repos, "!@")
             need(ident not in used and link["relation"] in ("full", "partial", "reference"),
                  "Duplicate or invalid implementation relationship.")
-            need(ident not in excludes or key in excludes, "Excluded implementation still used by a published record.")
+            need(ident not in excludes or key in excludes, "This change is linked by a visible record; first remove the link or exclude that record.")
             used.add(ident)
             if "reverted_by" in link:
                 rk = scoped(link["reverted_by"], repos, "!@")
-                need(rk not in excludes or key in excludes, "Excluded reversal used by a visible record.")
+                need(rk not in excludes or key in excludes, "This reversal is linked by a visible record; first remove the link or exclude that record.")
                 need(rk != ident and ref_parts(rk)[0] == ref_parts(ident)[0],
                      "A revert must be a distinct change in the implementation repository.")
         if "change" in entry:

@@ -89,13 +89,14 @@ def search(api, r, user, kind, since, uid=None):
     commits = kind == "@"
     endpoint = "commits" if commits else "issues"
     qual = "" if commits else (" is:pr" if kind == "!" else " is:issue")
+    criterion = {"@": "author-date", "#": "created", "!": "updated"}[kind]
     if since:
-        qual += (" author-date:>=" if commits else " created:>=") + since
+        qual += f" {criterion}:>={since}"
     query = f"repo:{r} author:{user}{qual}"
     result = set()
     expected = None
     for page in range(1, 11):
-        qs = urllib.parse.urlencode({"q": query, "sort": ("author-date" if commits else "created"),
+        qs = urllib.parse.urlencode({"q": query, "sort": criterion,
                                      "order": "asc", "per_page": 100, "page": page})
         body, nxt = api.get(f"/search/{endpoint}?{qs}")
         need(isinstance(body, dict) and body.get("incomplete_results") is False

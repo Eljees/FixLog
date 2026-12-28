@@ -24,11 +24,29 @@ fixlog sync
 fixlog review
 ```
 
-The optional inclusive UTC discovery date limits searches (creation date for issues and PRs, author date for commits). Curated entries are refreshed regardless of age. Repeat `--repo` or edit the repository list to include both personal and external projects. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If a login is reused by a different account, sync refuses to attach the previous history to it. Init won't replace an existing README.
+The optional inclusive UTC discovery date limits searches: creation date for issues, last update for PRs, and author date for commits. An older PR that changes during the window can now appear in review; the update alone says nothing about whether it fixed a defect. GitHub search only covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. Repeat `--repo` or edit the repository list to include both personal and external projects. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If a login is reused by a different account, sync refuses to attach the previous history to it. Init won't replace an existing README.
 
 ## Curate one entry
 
-Add an object to the `entries` array in `fixlog.json` and run `fixlog sync`. This **illustrative**, not historical, example shows the format:
+Copy an ID from `fixlog review`, or use a GitHub issue, PR, or commit URL. Explicitly say what each change did. This **illustrative**, not historical, example assumes `example/project` is already configured:
+
+```sh
+fixlog add 'example/project#42' --title 'Changing display units changed the total' \
+  --partial https://github.com/example/project/pull/51 --category Arithmetic
+fixlog sync
+fixlog check
+```
+
+Use `--full`, `--partial`, or `--reference` for a change. Each may be repeated. Adding another change to an existing entry needs no title and retains its prose. Quoting IDs prevents the shell from interpreting `!`. Add and exclude only change `fixlog.json`; run sync and check before committing. Repeating the same edit does nothing. To replace existing editorial text or change a relationship, edit the JSON deliberately.
+
+```sh
+fixlog exclude 'example/project#42'
+fixlog exclude 'example/project#42' --undo
+```
+
+Hiding a record keeps its editorial entries so it can be restored. Hiding a review candidate doesn't hide its related records. If a visible record still links a change, remove that link or exclude the record before excluding the change. Neither command enrolls unconfigured repositories or grants fix credit.
+
+You can also edit `entries` in `fixlog.json` directly. For example:
 
 ```json
 {
@@ -83,7 +101,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 ## Rebuild and review
 
 - `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push.
-- `fixlog review` shows discovered public item IDs not yet curated. A discovered PR or commit is not automatically a defect fix. The local journal intentionally retains previously discovered candidates; the candidate list is not a current integration claim.
+- `fixlog review` shows discovered public item IDs not already used by visible curation or explicitly excluded. A discovered PR or commit is not automatically a defect fix. The local journal intentionally retains previously discovered candidates; the candidate list is not a current integration claim.
 - `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
 - An anonymous public-repository check is required at the start and end of sync. The optional `FIXLOG_GITHUB_TOKEN` is for reading public API objects at higher rate limits, not for including private sources. Live sync refuses changed identities, malformed or partial responses, pagination holes and GitHub's 1,000-result search boundary. To narrow the window for discovery, set `since` in the config. API rate limits are not negative evidence; retry later. Searches cover the configured public repositories, not all forks, branches, or GitHub history.
 - A failed **read** does not publish partial state. A single writer prepares and validates both outputs; files are replaced atomically, individually. If killed between replacements, the canonical snapshot is complete, but README may be old. After confirming no writer is running, remove the stale `.fixlog.lock`, run `fixlog build`, then `fixlog check`. In GitHub Actions neither file is committed unless sync and check finish. Don't run competing writers or manually edit generated files.

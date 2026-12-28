@@ -1,0 +1,141 @@
+"""Ordinary command-line editing and discovery tests using a synthetic public source."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+from html import unescape
+import io
+import json
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fixlog.cli import main
+from tests.test_cli import API, BASE, REPO, pr
+
+
+class Journal(unittest.TestCase):
+    def setUp(self):
+        sandbox = tempfile.TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.root = Path(sandbox.name)
+        self.api = API()
+        self.env = patch("fixlog.cli.GitHub", return_value=self.api)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.cfg = self.root / "fixlog.json"
+        self.snapshot = self.root / "data" / "records.json"
+        self.readme = self.root / "README.md"
+        self.cmd("init", "--user", "octo", "--repo", REPO, "--since", "2026-01-01")
+
+    def cmd(self, *args, rc=0):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            result = main(["--root", str(self.root), *args])
+        self.assertEqual(result, rc, stderr.getvalue())
+        return stdout.getvalue() if rc == 0 else stderr.getvalue()
+
+    def files(self):
+        return tuple(p.read_bytes() for p in (self.cfg, self.snapshot, self.readme))
+
+    def test_add_mutates_only_curation_and_keeps_existing_prose(self):
+        self.cmd("sync")
+        before = self.files()
+        self.cmd("add", BASE+"/issues/4", "--title", "Original title", "--description", "Editorial note.",
+                 "--full", BASE+"/pull/9", "--featured")
+        self.assertEqual(self.files()[1:], before[1:])
+        self.cmd("sync")
+        self.assertIn(b"**Merged**", self.readme.read_bytes())
+        self.cmd("add", REPO+"#4", "--reference", REPO+"!10")
+        self.cmd("sync")
+        records = json.loads(self.cfg.read_bytes())["entries"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["description"], "Editorial note.")
+        self.assertEqual([i["relation"] for i in records[0]["implementations"]], ["reference", "full"])
+        self.assertIn(b"Editorial note.", self.readme.read_bytes())
+        self.assertIn(b"not credited", self.readme.read_bytes())
+        before = self.files()
+        self.cmd("add", REPO+"#4", "--reference", BASE+"/pull/10")
+        self.assertEqual(before, self.files())
+
+    def test_curated_prose_keeps_apostrophe_and_literal_markup(self):
+        prose = "It's A&B; *not emphasis* <b>tag</b>."
+        self.cmd("add", REPO+"#4", "--title", "Editorial entry", "--description", prose)
+        self.cmd("sync")
+        rendered = next(line for line in self.readme.read_text().splitlines() if "A&amp;B" in line)
+        self.assertIn(r"\*not emphasis\*", rendered)
+        self.assertIn("&lt;b&gt;tag&lt;/b&gt;", rendered)
+        self.assertEqual(unescape(rendered).replace(r"\*", "*"), prose)
+
+    def test_conflicting_and_out_of_scope_edits_leave_all_bytes(self):
+        self.cmd("add", REPO+"#4", "--title", "Keep this", "--full", REPO+"!9")
+        self.cmd("sync")
+        before = self.files()
+        for args in (
+            ("add", REPO+"#4", "--partial", REPO+"!9"),
+            ("add", REPO+"#4", "--title", "Replace something I curated"),
+            ("add", REPO+"#4", "--full", "another/repo!6"),
+            ("add", REPO+"#4", "--full", "https://github.com.example.com/" + REPO + "/pull/9"),
+            ("exclude", REPO+"!9"),
+        ):
+            with self.subTest(args=args):
+                self.cmd(*args, rc=2)
+                self.assertEqual(before, self.files())
+
+    def test_exclusion_only_hides_named_subject_and_is_reversible(self):
+        self.cmd("add", REPO+"#4", "--title", "First issue", "--description", "Retained.", "--full", REPO+"!9")
+        self.cmd("add", REPO+"#5", "--title", "Second issue")
+        self.cmd("sync")
+        before = self.files()
+        self.cmd("exclude", BASE+"/issues/4")
+        self.assertEqual(self.files()[1:], before[1:])
+        self.cmd("sync")
+        doc = self.readme.read_bytes()
+        self.assertNotIn(b"First issue", doc)
+        self.assertIn(b"Second issue", doc)
+        self.assertIn(b"Retained.", self.cfg.read_bytes())
+        queue = self.cmd("review").splitlines()
+        self.assertNotIn(REPO+"#4", queue)
+        self.assertIn(REPO+"!9", queue)
+        self.cmd("exclude", REPO+"#4", "--undo")
+        self.cmd("sync")
+        self.assertEqual(before, self.files())
+
+    def test_pr_without_issue_requires_explicit_relationship(self):
+        key = REPO+"!9"
+        self.cmd("add", key, "--title", "A fix without an issue", rc=2)
+        self.cmd("add", key, "--title", "A fix without an issue", "--partial", key)
+        self.cmd("sync")
+        doc = self.readme.read_bytes()
+        self.assertIn(b"No linked issue", doc)
+        self.assertNotIn(b"**Merged**", doc)
+        self.assertIn(b"**Partial contribution**", doc)
+
+    def test_opened_before_cutoff_but_updated_after_is_discovered_only_as_candidate(self):
+        self.api.pulls = {
+            9: {**pr(), "created_at": "2025-12-04T00:00:00Z", "updated_at": "2026-01-03T00:00:00Z"},
+            10: {**pr(10), "created_at": "2025-12-04T00:00:00Z", "updated_at": "2025-12-31T00:00:00Z"},
+        }
+        get = self.api.get
+
+        def timed_get(path, **kwargs):
+            req = urlsplit(path)
+            q = parse_qs(req.query).get("q", [""])[0]
+            if req.path == "/search/issues" and "is:pr" in q:
+                # Honor the actual requested time qualifier, not what the tool intends.
+                comparisons = [f.split(":>=") for f in q.split() if ":>=" in f]
+                rows = [
+                    {**row, "pull_request": {}} for row in self.api.pulls.values()
+                    if all(row[key+"_at"][:10] >= day for key, day in comparisons)
+                ]
+                return {"items": deepcopy(rows), "total_count": len(rows), "incomplete_results": False}, False
+            return get(path, **kwargs)
+
+        with patch.object(self.api, "get", side_effect=timed_get):
+            self.cmd("sync")
+        queue = self.cmd("review").splitlines()
+        self.assertIn(REPO+"!9", queue)
+        self.assertNotIn(REPO+"!10", queue)
+        self.assertNotIn(b"**Merged**", self.readme.read_bytes())
+        self.assertIn(b"No curated entries yet.", self.readme.read_bytes())

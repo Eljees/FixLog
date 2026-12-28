@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from .curation import RELATIONS, edit
 from .github import GitHub, collect
 from .model import Problem, configuration, need, subject, validate_state
 from .render import MARK, render
@@ -80,10 +81,26 @@ def run(args, api=None):
         return 0
     initial = config_path.read_bytes()
     c = configuration(json.loads(initial, object_pairs_hook=pairs))
+    if args.command in ("add", "exclude"):
+        with writer(root):
+            updated = edit(c, args)
+            need(config_path.read_bytes() == initial, "Configuration changed during processing; retry.")
+            if updated != c:
+                write(config_path, encode(updated))
+        print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal." if updated != c
+              else "No curation change.")
+        return 0
     if args.command == "review":
         state = validate_state(c, read(state_path))
-        linked = {subject(e) for e in c["entries"]} | {i["ref"] for e in c["entries"] for i in e["implementations"]}
-        missing = sorted(set(state["candidates"]) - linked - set(c["exclude"]))
+        excluded = set(c["exclude"])
+        visible = [e for e in c["entries"] if subject(e) not in excluded]
+        linked = {subject(e) for e in visible}
+        for e in visible:
+            for i in e["implementations"]:
+                linked.add(i["ref"])
+                if "reverted_by" in i:
+                    linked.add(i["reverted_by"])
+        missing = sorted(set(state["candidates"]) - linked - excluded)
         print("\n".join(missing) if missing else "No uncurated discoveries.")
         return 0
     if args.command == "check":
@@ -123,6 +140,18 @@ def main(argv=None):
     init.add_argument("--user", required=True)
     init.add_argument("--repo", action="append", default=[], help="public owner/name, repeatable")
     init.add_argument("--since", help="inclusive UTC date for discovering candidates")
+    add = commands.add_parser("add", help="curate a public issue or change without asserting GitHub facts")
+    add.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
+    add.add_argument("--title", help="required for a new entry")
+    add.add_argument("--description", help="editorial description, never replaced automatically")
+    add.add_argument("--category", help="optional category")
+    add.add_argument("--featured", action="store_true", default=None, help="mark the entry as featured")
+    for rel in RELATIONS:
+        add.add_argument("--" + rel, action="append", default=[], metavar="CHANGE",
+                         help=f"add a {rel} relationship to a PR or commit, repeatable")
+    exclude = commands.add_parser("exclude", help="hide a public record or review candidate while retaining its curation")
+    exclude.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
+    exclude.add_argument("--undo", action="store_true", help="remove the explicit exclusion")
     for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
                       ("review", "list uncurated public contributions"), ("check", "validate records and generated README offline")]:
         commands.add_parser(cmd, help=desc)
