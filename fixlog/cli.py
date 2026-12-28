@@ -4,12 +4,14 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import shlex
 import sys
 import tempfile
 
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
-from .model import Problem, configuration, day, need, qualifying_changes, ref_parts, subject, validate_state
+from .model import (Problem, configuration, day, journal_entries, need, qualifying_changes, ref_parts,
+                    review_suggestions, subject, validate_state)
 from .render import MARK, render
 
 
@@ -69,11 +71,8 @@ def utc_today():
 
 def date_view(config, state, when):
     out = [f"Recorded fix activity for {when} UTC (saved observations):"]
-    excluded = set(config["exclude"])
-    for entry in sorted(config["entries"], key=subject):
+    for entry in sorted(journal_entries(config, state), key=subject):
         anchor = subject(entry)
-        if anchor in excluded:
-            continue
         changes = sorted(key for key, row in qualifying_changes(entry, state) if row["date"] == when)
         if changes:
             note = f" (issue {state['items'][anchor]['state']})" if "issue" in entry else ""
@@ -123,7 +122,7 @@ def run(args, api=None):
     if args.command == "review":
         state = validate_state(c, read(state_path))
         excluded = set(c["exclude"])
-        visible = [e for e in c["entries"] if subject(e) not in excluded]
+        visible = list(journal_entries(c, state))
         linked = {subject(e) for e in visible}
         for e in visible:
             for i in e["implementations"]:
@@ -132,6 +131,13 @@ def run(args, api=None):
                     linked.add(i["reverted_by"])
         missing = sorted(set(state["candidates"]) - linked - excluded)
         print("\n".join(missing) if missing else "No uncurated discoveries.")
+        suggestions = review_suggestions(c, state)
+        if suggestions:
+            print("\nSuggested public links (not confirmed; the command records a reference):")
+            for row in suggestions:
+                number = ref_parts(row["issue"])[2]
+                print(shlex.join(["fixlog", "add", row["issue"], "--title", f"Public issue #{number}",
+                                  "--reference", row["ref"]]))
         return 0
     if args.command == "check":
         state = validate_state(c, read(state_path))

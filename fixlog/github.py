@@ -9,16 +9,21 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .model import Problem, SHA, login, need, ref_parts, subject, url
+from .closing import MissingArtifact, discover_links, hinted_issues
+from .model import Problem, SHA, login, need, ref_parts, subject, text_value, url
 
 
-def utc_day(value):
+def utc_moment(value):
     try:
         moment = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
         need(moment.tzinfo is not None, "Missing timezone.")
-        return moment.astimezone(dt.timezone.utc).date().isoformat()
+        return moment.astimezone(dt.timezone.utc)
     except (ValueError, AttributeError, OverflowError) as exc:
         raise Problem("Invalid timestamp in GitHub response.") from exc
+
+
+def utc_day(value):
+    return utc_moment(value).date().isoformat()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -46,6 +51,8 @@ class GitHub:
                           for part in resp.headers.get("Link", "").split(","))
                 return json.loads(data), nxt
         except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise MissingArtifact("GitHub returned HTTP 404 for a public artifact.") from None
             raise Problem(f"GitHub returned HTTP {exc.code}; check public access, rate limit or configuration.") from None
         except (OSError, ValueError, http.client.HTTPException) as exc:
             raise Problem("Unable to read a complete GitHub response.") from exc
@@ -84,7 +91,7 @@ def profile_id(api, user):
     return obj["id"]
 
 
-def search(api, r, user, kind, since, uid=None):
+def search(api, r, user, kind, since, uid=None, hints=None):
     uid = profile_id(api, user) if uid is None else uid
     commits = kind == "@"
     endpoint = "commits" if commits else "issues"
@@ -123,6 +130,12 @@ def search(api, r, user, kind, since, uid=None):
             need(str(item.get("html_url")).lower() == url(key) and author_id(item) == uid,
                  "Search returned a different artifact or author; retry.")
             result.add(key)
+            if hints is not None and kind in "!@":
+                commit = item.get("commit")
+                text = item.get("body") if kind == "!" else commit.get("message") if isinstance(commit, dict) else None
+                found_issues = hinted_issues(r, text)
+                if found_issues:
+                    hints.setdefault(key, set()).update(found_issues)
         if not nxt:
             need(len(result) == expected, "Incomplete search pagination; history was not replaced.")
             return result
@@ -151,10 +164,12 @@ def on_default(api, r, info, sha, tips):
     return included
 
 
-def artifact(api, key, uid, info, tips):
+def artifact(api, key, uid, info, tips, *, issues=None, optional=False):
     r, kind, ident = ref_parts(key)
     col = {"#": "issues", "!": "pulls", "@": "commits"}[kind]
     obj, _ = api.get(f"/repos/{r}/{col}/{ident}")
+    if optional and kind == "#" and isinstance(obj, dict) and "pull_request" in obj:
+        return None  # Issue and PR numbers share a namespace.
     need(isinstance(obj, dict) and str(obj.get("html_url")).lower() == url(key), "Wrong or missing artifact.")
     need(("author" if kind == "@" else "user") in obj, "Missing artifact author field.")
     numeric_id = author_id(obj)
@@ -165,6 +180,12 @@ def artifact(api, key, uid, info, tips):
              "Wrong issue identity or state.")
         if state == "open" and obj.get("state_reason") == "reopened":
             state = "reopened"
+        if issues is not None:
+            labels = obj.get("labels")
+            issues[key] = {"reason": obj.get("state_reason"), "closed_at": obj.get("closed_at"),
+                           "labels": {label["name"].casefold() for label in labels
+                                      if isinstance(label, dict) and text_value(label.get("name"), 80)}
+                                     if isinstance(labels, list) else set()}
         return {**identity, "state": state, "date": utc_day(obj["closed_at"] if state == "closed" else obj["created_at"])}
     if kind == "!":
         base = obj["base"]
@@ -219,12 +240,13 @@ def collect(api, config, previous=None):
     metadata = {r: public_repo(api, r) for r in sorted(repos)}
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": [], "verified": {}}
     found = set()
+    hints = {}
     known = previous.get("repos", {})
     for r, info in metadata.items():
         need(r not in known or known[r]["id"] == info["id"], "Repository identity changed; review before replacing history.")
         next_state["repos"][r] = {k: info[k] for k in ("id", "fork")}
         for kind in "#!@":
-            found.update(search(api, r, user, kind, config.get("since"), uid))
+            found.update(search(api, r, user, kind, config.get("since"), uid, hints))
     # Earlier discoveries are historical candidates, not claims of present integration.
     if previous.get("user_id") == uid:
         found.update(k for k in previous.get("candidates", []) if ref_parts(k)[0] in repos)
@@ -238,13 +260,24 @@ def collect(api, config, previous=None):
             needed.add(impl["ref"])
             if "reverted_by" in impl:
                 needed.add(impl["reverted_by"])
-    tips = {}
+    tips, observed, issues = {}, {}, {}
+
+    def observe(k, *, optional=False):
+        if k not in observed:
+            fact = artifact(api, k, uid, metadata[ref_parts(k)[0]], tips, issues=issues, optional=optional)
+            old = previous.get("items", {}).get(k, {})
+            if fact and fact["state"] == "open" and "#" in k and old.get("state") in ("closed", "reopened"):
+                fact["state"] = "reopened"
+            observed[k] = fact
+        return observed[k]
+
     for k in sorted(needed):
-        fact = artifact(api, k, uid, metadata[ref_parts(k)[0]], tips)
-        old = previous.get("items", {}).get(k, {})
-        if fact["state"] == "open" and k.find("#") >= 0 and old.get("state") in ("closed", "reopened"):
-            fact["state"] = "reopened"
-        next_state["items"][k] = fact
+        next_state["items"][k] = observe(k)
+    next_state["auto"], next_state["suggestions"] = {}, []
+    discover_links(api, config, next_state, previous, hints, observe, issues, utc_moment)
+    for key in ("auto", "suggestions"):
+        if not next_state[key]:
+            del next_state[key]
     for e in selected:
         if e.get("verification"):
             proof = attestation(api, e, uid, next_state["items"])

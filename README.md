@@ -10,7 +10,11 @@ A linked change, its author, and where it landed are separate facts. A closed re
 
 ## At a glance
 
-**Journal entries: 3** · **With a qualifying default-branch change: 3**
+**Journal entries: 4** · **With a qualifying default-branch change: 4**
+
+GitHub-linked bug records: 1. Other entries are curated.
+
+Unconfirmed link suggestions in `fixlog review` (not counted): 1.
 
 ### Monthly activity
 
@@ -18,19 +22,29 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 
 | Month | Records | Relative activity |
 | --- | ---: | --- |
-| 2026-12 | 2 | `████████████` |
-| 2026-11 | 1 | `██████` |
+| 2026-12 | 3 | `████████████` |
+| 2026-11 | 1 | `████` |
 
 ## History
 
 | Date (UTC) | Project | Record | Status |
 | --- | --- | --- | --- |
+| 2026-12-28 | jguida941/pysort-visualizer | [Public issue \#1](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged |
 | 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged |
 | 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged |
 
 <details>
 <summary>Show source links and notes</summary>
+
+### Public issue \#1
+
+**On default branch** · 2026-12-28 UTC · Issue closed
+
+- Issue: [jguida941/pysort-visualizer#1](https://github.com/jguida941/pysort-visualizer/issues/1)
+- [jguida941/pysort-visualizer@18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub-recorded closure; commit authored by the profile account; on the default branch.
+- [GitHub closing event](https://api.github.com/repos/jguida941/pysort-visualizer/issues/events/40934629974); issue label: bug. This is a linked closure, not a test result.
+- Independent verification: not established.
 
 ### A rejected run left the previous route on screen
 

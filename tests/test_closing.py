@@ -1,0 +1,177 @@
+"""Discovery tests distinguish candidates from exact public GitHub closure evidence."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+import shlex
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from fixlog.closing import hinted_issues
+from fixlog.model import Problem
+from tests import test_cli as fixture
+from tests.test_cli import API, DATE, REPO, SHA
+
+
+class TimelineAPI(API):
+    def __init__(self):
+        super().__init__()
+        self.issues[4].update(title="A maintainer's report", state_reason="completed", labels=[{"name": "Bug"}])
+        self.issues[4]["user"] = {"login": "reporter", "id": 42}
+        self.pulls[9]["body"] = "Fixes #4.\nDo-not-export prose."
+        self.events = [self.event()]
+        self.timeline_next = False
+        self.commit_message = ""
+
+    def event(self, key=88, sha=SHA, when=DATE, kind="closed"):
+        return {"id": key, "event": kind, "created_at": when, "commit_id": sha,
+                "commit_url": f"https://api.github.com/repos/{REPO}/commits/{sha}" if sha else None,
+                "actor": {"login": "maintainer", "id": 128}}
+
+    def get(self, path, *, public_probe=False):
+        query = urlsplit(path)
+        args = parse_qs(query.query)
+        if query.path == f"/repos/{REPO}/issues/4/timeline":
+            self.calls.append((path, public_probe))
+            if int(args["page"][0]) == 1:
+                return deepcopy(self.events), self.timeline_next
+            raise Problem("Timeline was interrupted.")
+        body, next_page = super().get(path, public_probe=public_probe)
+        if query.path == "/search/commits":
+            for x in body["items"]:
+                x["commit"] = {"message": self.commit_message}
+        return body, next_page
+
+
+class Closure(unittest.TestCase):
+    save = fixture.Run.save
+    cli = fixture.Run.cli
+    outputs = fixture.Run.outputs
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.api = TimelineAPI()
+        self.entry = {"issue": REPO+"#4", "title": "Manual title",
+                      "implementations": [{"ref": REPO+"!9", "relation": "full"}]}
+        self.config = {"version": 1, "user": "octo", "repositories": [REPO], "entries": [], "exclude": []}
+        self.save()
+        patched = patch("fixlog.cli.GitHub", return_value=self.api)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_exact_closure_of_another_reporter_bug_is_attributed_without_curation(self):
+        self.cli("sync")
+        state, doc = self.outputs()
+        observed = json.loads(state)
+        self.assertEqual(
+            observed["auto"][REPO+"#4"],
+            {"ref": REPO+"!9", "revision": SHA, "event_id": 88, "bug_label": "bug"},
+        )
+        self.assertFalse(observed["items"][REPO+"#4"]["own"])
+        self.assertIn(b"GitHub closing event", doc)
+        self.assertIn(b"GitHub-recorded closure", doc)
+        self.assertIn(b"Independent verification: not established.", doc)
+        self.assertNotIn(b"full relationship", doc)
+        self.assertNotIn(b"Do-not-export", state+doc)
+        self.assertNotIn(b"A maintainer", state+doc)
+        self.assertNotIn(REPO+"#4", self.cli("review"))
+        self.cli("check")
+        self.cli("sync")
+        self.assertEqual((state, doc), self.outputs())
+        self.assertIn(REPO+"!9", self.cli("today", "--date", DATE[:10]))
+
+    def test_null_close_event_creates_copyable_neutral_suggestion(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.cli("sync")
+        state, doc = self.outputs()
+        self.assertNotIn("auto", json.loads(state))
+        self.assertNotIn(b"**Merged**", doc)
+        review = self.cli("review")
+        shell = next(line for line in review.splitlines() if line.startswith("fixlog add "))
+        arguments = shlex.split(shell)
+        self.assertEqual(arguments, ["fixlog", "add", REPO+"#4", "--title", "Public issue #4",
+                                     "--reference", REPO+"!9"])
+        self.cli(*arguments[1:])
+        self.cli("sync")
+        self.assertNotIn(b"**Merged**", self.outputs()[1])
+        self.assertNotIn("Suggested public links", self.cli("review"))
+
+    def test_ineligible_or_ambiguous_closed_issues_stay_out_of_automatic_counts(self):
+        original_issue = deepcopy(self.api.issues[4])
+        original_events = deepcopy(self.api.events)
+        cases = (
+            ({"labels": [{"name": "enhancement"}]}, original_events),
+            ({"state_reason": "not_planned"}, original_events),
+            ({"state": "open", "state_reason": "reopened", "closed_at": None}, original_events),
+            ({"closed_at": "2026-01-01T18:00:00Z"}, original_events),
+            ({}, [self.api.event(sha="a"*39+"b")]),
+            ({}, [dict(self.api.event(), commit_url="https://api.github.com/repos/wrong/repo/commits/"+SHA)]),
+            ({}, [self.api.event(), self.api.event(89, sha=None, kind="reopened")]),
+            ({"closed_at": "2026-01-01T18:00:00Z"},
+             [self.api.event(), self.api.event(89, None, "2026-01-01T18:00:00Z")]),
+        )
+        for fields, events in cases:
+            with self.subTest(fields=fields, events=events):
+                self.api.issues[4] = dict(original_issue, **fields)
+                self.api.events = events
+                self.cli("sync")
+                self.assertNotIn("auto", json.loads(self.outputs()[0]))
+                self.assertIn("Suggested public links", self.cli("review"))
+
+    def test_other_author_does_not_inherit_credit_from_closing_actor(self):
+        prefetch = dict(self.api.pulls[9], pull_request={})
+        self.api.responses["!", 1] = ({"items": [prefetch], "total_count": 1, "incomplete_results": False}, False)
+        self.api.pulls[9]["user"] = {"login": "octo", "id": 404}
+        self.api.events = [dict(self.api.event(), actor={"login": "octo", "id": 7})]
+        self.cli("sync")
+        self.assertNotIn("auto", json.loads(self.outputs()[0]))
+        self.assertIn("Suggested public links", self.cli("review"))
+
+    def test_direct_commit_can_be_selected_and_defaults_never_enroll_other_repos(self):
+        self.api.pulls[9]["body"] = "Fixes different/project#4\nRefs #4."
+        self.api.commit_message = "Correct the sort\n\nFixes #4"
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"@"+SHA)
+        self.assertIn(b"**On default branch**", self.outputs()[1])
+        self.assertFalse(any("different/project" in path for path, _ in self.api.calls))
+
+    def test_manual_override_fork_update_and_interruption_do_not_mint_credit(self):
+        self.cli("sync")
+        before = self.outputs()
+        self.api.timeline_next = True
+        self.cli("sync", rc=2)
+        self.assertEqual(before, self.outputs())
+        self.api.timeline_next = False
+        self.config["entries"] = [dict(self.entry, implementations=[{"ref": REPO+"!9", "relation": "partial"}])]
+        self.save()
+        self.cli("sync")
+        self.assertNotIn("auto", json.loads(self.outputs()[0]))
+        self.assertIn(b"**Partial contribution**", self.outputs()[1])
+        self.config["entries"] = []
+        self.api.repo["fork"] = True
+        self.save()
+        self.cli("sync")
+        self.assertNotIn("auto", json.loads(self.outputs()[0]))
+
+    def test_existing_event_survives_body_edits_but_not_a_reopen(self):
+        self.cli("sync")
+        previous = self.outputs()
+        self.api.pulls[9]["body"] = "Edited the wording without changing the issue history."
+        self.api.calls.clear()
+        self.cli("sync")
+        self.assertEqual(previous, self.outputs())
+        self.assertTrue(any("/issues/4/timeline?" in path for path, _ in self.api.calls))
+        self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
+        self.api.events.append(self.api.event(89, None, "2026-01-01T18:00:00Z", "reopened"))
+        self.cli("sync")
+        self.assertNotIn("auto", json.loads(self.outputs()[0]))
+        self.assertNotIn(b"**Merged**", self.outputs()[1])
+
+    def test_hint_parser_does_not_treat_references_and_partial_prose_as_full(self):
+        self.assertEqual(hinted_issues(REPO, "Fixes #4.\nCloses https://github.com/"+REPO+"/issues/5"),
+                         {REPO+"#4", REPO+"#5"})
+        self.assertEqual(hinted_issues(REPO, "Partially fixes #4.\nRefs #5.\nFixes outsider/project#6"), set())

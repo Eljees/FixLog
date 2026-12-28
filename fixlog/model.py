@@ -93,8 +93,39 @@ def validate_test_sources(entry, linked):
         seen.add(row)
 
 
+def bug_labels(config):
+    return {label.casefold() for label in config.get("bug_labels", ["bug"])}
+
+
+def journal_entries(config, state):
+    """Manual decisions take priority over independently linked public records."""
+    manual = {subject(e) for e in config["entries"]}
+    excluded = set(config["exclude"])
+    for entry in config["entries"]:
+        if subject(entry) not in excluded:
+            yield entry
+    for issue, observed in state.get("auto", {}).items():
+        if (issue not in manual and issue not in excluded and observed["ref"] not in excluded
+                and observed["bug_label"] in bug_labels(config)):
+            _, _, number = ref_parts(issue)
+            yield {"issue": issue, "title": f"Public issue #{number}", "closing_record": observed["event_id"],
+                   "bug_label": observed["bug_label"],
+                   "implementations": [{"ref": observed["ref"], "relation": "closure"}]}
+
+
+def review_suggestions(config, state):
+    visible_subjects = {subject(e) for e in journal_entries(config, state)}
+    excluded = set(config["exclude"])
+    return [s for s in state.get("suggestions", [])
+            if s["issue"] not in visible_subjects and s["issue"] not in excluded and s["ref"] not in excluded]
+
+
 def configuration(c):
-    keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since",))
+    keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels"))
+    labels = c.get("bug_labels", ["bug"])
+    need(isinstance(labels, list) and all(text_value(label, 80) for label in labels),
+         "Bug labels must be a list of public issue label names.")
+    need(len(labels) == len(bug_labels(c)), "Duplicate bug labels.")
     need(type(c["version"]) is int and c["version"] == 1 and login(c["user"]), "Invalid configuration version or user.")
     repos = c["repositories"]
     need(isinstance(repos, list) and all(repo(r) for r in repos) and len(set(repos)) == len(repos),
@@ -152,7 +183,7 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id",))
+    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions"))
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
     need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")
@@ -194,10 +225,34 @@ def validate_state(c, s, *, allow_unpinned=False):
         need(isinstance(v["revision"], str) and SHA.fullmatch(v["revision"])
              and login(v["reviewer"])
              and type(v["issue_comment_id"]) is int and v["issue_comment_id"] > 0, "Invalid verification record.")
+    auto = s.get("auto", {})
+    suggestions = s.get("suggestions", [])
+    need(isinstance(auto, dict) and isinstance(suggestions, list), "Malformed discovery records.")
+    for issue, evidence in auto.items():
+        repo, _, _ = ref_parts(scoped(issue, s["repos"], "#"))
+        keys(evidence, ("ref", "revision", "event_id", "bug_label"))
+        change = scoped(evidence["ref"], s["repos"], "!@")
+        row = s["items"].get(change, {})
+        need(ref_parts(change)[0] == repo and not s["repos"][repo]["fork"]
+             and row.get("own") is True and row.get("state") in ("merged-default", "default")
+             and s["items"].get(issue, {}).get("state") == "closed"
+             and isinstance(evidence["revision"], str) and row.get("sha") == evidence["revision"]
+             and type(evidence["event_id"]) is int and evidence["event_id"] > 0
+             and text_value(evidence["bug_label"], 80)
+             and evidence["bug_label"] == evidence["bug_label"].casefold(), "Invalid recorded closure binding.")
+    seen = set()
+    for row in suggestions:
+        keys(row, ("issue", "ref"))
+        r, _, _ = ref_parts(scoped(row["issue"], s["repos"], "#"))
+        ref = scoped(row["ref"], s["repos"], "!@")
+        need(ref_parts(ref)[0] == r, "Invalid review link suggestion.")
+        pair = (row["issue"], ref)
+        need(pair not in seen, "Duplicate review link suggestion.")
+        seen.add(pair)
     return s
 
 
-CURRENT_FULL = 7
+CURRENT_CREDIT = 7
 
 
 def implementation_choices(entry, state):
@@ -235,14 +290,14 @@ def implementation_choices(entry, state):
         elif relation == "partial":
             rank, label = 6, "Partial contribution"
         else:
-            rank, label = CURRENT_FULL, "Merged" if kind == "!" else "On default branch"
+            rank, label = CURRENT_CREDIT, "Merged" if kind == "!" else "On default branch"
         yield rank, label, key, row
 
 
 def qualifying_changes(entry, state):
-    """Full attributed changes confirmed on the default branch of the issue repository."""
+    """Attributed changes accepted under the curated or GitHub closure rule."""
     need(subject(entry) in state["items"], "Missing refreshed subject; run sync.")
-    return ((key, row) for rank, _, key, row in implementation_choices(entry, state) if rank == CURRENT_FULL)
+    return ((key, row) for rank, _, key, row in implementation_choices(entry, state) if rank == CURRENT_CREDIT)
 
 
 def status(entry, state):
@@ -254,7 +309,7 @@ def status(entry, state):
     okay = set()
     for rank, label, key, row in implementation_choices(entry, state):
         choices.append((rank, label, row["date"]))
-        if rank == CURRENT_FULL:
+        if rank == CURRENT_CREDIT:
             okay.add((key, row.get("sha")))
     _, label, date = max(choices, key=lambda q: (q[0], q[2], q[1]))
     att = None

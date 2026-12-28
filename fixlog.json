@@ -3,8 +3,9 @@
   "user": "jguida941",
   "since": "2026-11-29",
   "repositories": [
+    "hypothesisworks/hypothesis",
     "jguida941/dijkstra-dashboard",
-    "hypothesisworks/hypothesis"
+    "jguida941/pysort-visualizer"
   ],
   "exclude": [],
   "entries": [

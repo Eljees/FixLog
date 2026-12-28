@@ -1,6 +1,6 @@
 # Using FixLog
 
-FixLog turns public GitHub contributions into a journal, not a bug counter. It discovers artifacts automatically; **you decide which defect a change addresses**. The README is generated. It opens with an activity summary and dated index; expand the evidence section for notes, links and verification status. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
+FixLog turns public GitHub contributions into an evidence-linked journal. It can add a bug when GitHub records exactly which change closed it. Other possible links stay in review for you to decide. The README is generated. It opens with an activity summary and dated index; expand the evidence section for notes, links and verification status. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
 
 ## Get started
 
@@ -25,6 +25,18 @@ fixlog review
 ```
 
 The optional inclusive UTC discovery date limits searches: creation date for issues, last update for PRs, and author date for commits. An older PR that changes during the window can now appear in review; the update alone says nothing about whether it fixed a defect. GitHub search only covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. Repeat `--repo` or edit the repository list to include both personal and external projects. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If a login is reused by a different account, sync refuses to attach the previous history to it. Init won't replace an existing README.
+
+## What gets added automatically?
+
+Configure the public repositories you want to cover. FixLog uses standalone closing hints such as `Fixes #42`, `Closes example/project#42`, and the equivalent GitHub issue link in an authored PR or commit message to find candidate pairs in the *same* repository. These words are a lookup hint, not evidence that the change fixed anything.
+
+For automatic inclusion, the issue must be closed as completed and have an allowed public bug label. The latest unambiguous GitHub closure event must identify the same public commit and closing instant as the current issue. The change must be attributable to your numeric GitHub account ID and still present on the non-fork repository's default branch. The person closing or merging it can be someone else.
+
+The default label is `bug`. Set `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to use other public labels, or `[]` to disable automatic rows. The names are case insensitive. An existing manual entry or exclusion wins over automatic discovery. Confirmed rows link the GitHub API event that supports them. The exact GitHub-recorded closure is not a claim of full semantic coverage or independent verification. FixLog cannot infer semantic reversals; use a curated reversal or exclusion where you know about one.
+
+GitHub can omit the closing commit or return different timestamps for an otherwise genuine PR closure. FixLog doesn't guess based on timing or a PR's wording. These cases stay out of the counts. `fixlog review` offers a copyable `add` command with a neutral issue-number title. Use the linked issue to choose your own title. It records a reference by default; choose `--full` or `--partial` instead only after checking the relationship. The same limitation applies if a change or link isn't in GitHub's search results.
+
+FixLog rechecks previously bound pairs even if a PR description changes. Automatic rows reflect current exact evidence; a reopen or an unbound re-close can remove one from the view. Git history preserves earlier snapshots. A failed or visibly incomplete timeline read leaves the previous files intact instead of replacing them with a partial result.
 
 ## Curate one entry
 
@@ -62,7 +74,7 @@ You can also edit `entries` in `fixlog.json` directly. For example:
 }
 ```
 
-Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be explicitly configured and public. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The journal will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. No arbitrary remote issue bodies, titles, comments, e-mails, or commit messages enter your journal. Editorial text is yours to review before publication.
+Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be explicitly configured and public. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The journal will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. Automatic rows and review suggestions use neutral public issue numbers, not remote titles. Remote titles, bodies, comment prose, e-mails, and commit messages never enter the journal. Editorial text is yours to review before publication.
 
 | Public evidence | Decision |
 |---|---|
