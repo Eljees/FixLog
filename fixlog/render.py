@@ -66,6 +66,21 @@ def render(config, state):
                 rev = item["reverted_by"]
                 detail = state["items"][rev]["state"]
                 out.append(f"  Curated reversal: {link(rev)} ({detail}).")
+        omitted = False
+        sources = e.get("regression_tests", [])
+        for source in sorted(sources, key=lambda item: (item["implementation"], item["path"], item.get("lines", []), item["revision"])):
+            change, sha, path = (source[k] for k in ("implementation", "revision", "path"))
+            if state["items"][change].get("sha") != sha:
+                omitted = True
+                continue
+            repo, _, _ = ref_parts(change)
+            href = f"https://github.com/{repo}/blob/{sha}/{path}"
+            if "lines" in source:
+                start, end = source["lines"]
+                href += f"#L{start}-L{end}"
+            out.append(f"- Curated regression source: [{plain(path)}]({href}) (source only; not a test run).")
+        if omitted:
+            out.append("- A curated source was omitted because its revision did not match the observed change.")
         if proof:
             endpoint = url(key) + "#issuecomment-" + str(proof["issue_comment_id"])
             out.append(f"- Verification attested by a distinct GitHub account, [@{proof['reviewer']}]({endpoint}) for revision "

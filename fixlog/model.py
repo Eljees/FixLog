@@ -18,6 +18,7 @@ REPO = LOGIN + r"/[a-z0-9_.-]{1,100}"
 REF = re.compile(rf"({REPO})([#!@])([1-9][0-9]*|[0-9a-f]{{40}})\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 NAT = re.compile(r"[1-9][0-9]*\Z")
+SOURCE_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\Z")
 
 
 def login(s):
@@ -70,6 +71,28 @@ def subject(entry):
     return entry["issue"] if "issue" in entry else entry["change"]
 
 
+def validate_test_sources(entry, linked):
+    sources = entry.get("regression_tests", [])
+    need(isinstance(sources, list), "Regression sources must be an array.")
+    seen = set()
+    for source in sources:
+        keys(source, ("implementation", "revision", "path"), ("lines",))
+        change, sha, path = (source[k] for k in ("implementation", "revision", "path"))
+        need(isinstance(change, str) and change in linked, "A regression source must name a linked implementation.")
+        need(isinstance(sha, str) and SHA.fullmatch(sha), "A regression source needs a full commit SHA.")
+        need(isinstance(path, str) and len(path) <= 240 and SOURCE_PATH.fullmatch(path)
+             and all(part not in (".", "..") for part in path.split("/")),
+             "Use a repository-relative source path, not a URL or path traversal.")
+        lines = source.get("lines", [])
+        if "lines" in source:
+            need(isinstance(lines, list) and len(lines) == 2
+                 and all(type(n) is int for n in lines) and 1 <= lines[0] <= lines[1] <= 1_000_000,
+                 "Use an inclusive range of two positive source line numbers.")
+        row = (change, sha, path, tuple(lines))
+        need(row not in seen, "Duplicate regression source.")
+        seen.add(row)
+
+
 def configuration(c):
     keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since",))
     need(type(c["version"]) is int and c["version"] == 1 and login(c["user"]), "Invalid configuration version or user.")
@@ -86,7 +109,7 @@ def configuration(c):
     seen = set()
     for entry in entries:
         keys(entry, ("title", "implementations"),
-             ("issue", "change", "description", "category", "featured", "verification"))
+             ("issue", "change", "description", "category", "featured", "verification", "regression_tests"))
         need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
         key = scoped(subject(entry), repos, "#" if "issue" in entry else "!@")
         need(key not in seen, "Duplicate defect.")
@@ -113,6 +136,7 @@ def configuration(c):
                      "A revert must be a distinct change in the implementation repository.")
         if "change" in entry:
             need(key in used, "An issue-less entry must link its own implementation.")
+        validate_test_sources(entry, used)
         if "verification" in entry:
             need("issue" in entry, "Public issue attestation requires an issue record.")
             v = entry["verification"]
@@ -155,7 +179,8 @@ def validate_state(c, s, *, allow_unpinned=False):
         need(kind != "@" or row.get("sha") == ident, "Commit identity mismatch.")
         if not allow_unpinned and row["state"] in ("merged-default", "merged-not-contained", "default", "other"):
             need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch comparison; run sync.")
-        need(not row["state"].startswith("merged-") or "sha" in row, "Merged change is missing its revision.")
+        revision_expected = kind == "@" or (kind == "!" and row["state"].startswith("merged-"))
+        need(("sha" in row) == revision_expected, "Unexpected or missing implementation revision in saved record.")
     need(isinstance(s["candidates"], list) and len(s["candidates"]) == len(set(s["candidates"]))
          and all(scoped(k, s["repos"]) for k in s["candidates"]), "Invalid discovery candidates.")
     need(isinstance(s["verified"], dict), "Invalid verification records.")

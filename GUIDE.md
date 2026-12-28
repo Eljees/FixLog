@@ -78,6 +78,23 @@ Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commi
 
 `reverted_by` is an optional public PR or full commit ID on an implementation. It is an editorial assertion about the relationship; FixLog checks whether the reversal actually reached the same repository's default branch. It does not infer arbitrary semantic reversions or value authorship from commit messages. If another full implementation still stands, the stronger surviving contribution remains visible. A PR author is the submitter, not necessarily the author of every changed line. Integration here is not release. Branch membership refers to the default branch at observation, not a promise that a deployment contains the change. A reset default branch with the same name retains the historic merge but does not earn a claim of current inclusion or independent verification. The exact compared default tip is recorded for replay. An ancestry check alone cannot detect an ordinary later commit undoing behavior: record semantic reversals explicitly. Where multiple contributions exist the headline presents the strongest one; each relationship is listed below.
 
+### Link a specific implementation or regression source
+
+Use a commit as a `reference` if you want to point to the exact patch while retaining the PR as the main relationship. You can also add optional `regression_tests` to an entry in `fixlog.json`:
+
+```json
+"regression_tests": [
+  {
+    "implementation": "example/project!51",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "path": "tests/test_conversion.py",
+    "lines": [20, 29]
+  }
+]
+```
+
+The implementation must already be linked in the entry. Use a full commit SHA, a repository-relative file path and an optional inclusive line range. FixLog builds links only to that implementation's configured public repository. A link is omitted if the observed change does not have that exact revision. These are editorial pointers to code, not evidence that a file has been examined or a test has run. FixLog does not fetch test file contents or promote a link to verification.
+
 ### Independent verification
 
 A file named “test” or a green PR badge is not independent evidence. Optional attestation: a different named GitHub user posts this exact line as the **entire public comment on the defect issue**, after independently checking the named revision:

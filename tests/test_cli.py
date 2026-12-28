@@ -391,6 +391,64 @@ class Run(unittest.TestCase):
                 real.get("/users/octo")
         self.assertNotIn("do-not-publish", str(raised.exception))
 
+    def test_curated_test_link_uses_exact_revision_and_never_earns_verification(self):
+        self.entry["regression_tests"] = [
+            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
+        ]
+        self.save()
+        self.cli("sync")
+        doc = self.outputs()[1]
+        link = f"{BASE}/blob/{SHA}/tests/test_case.py#L7-L11".encode()
+        self.assertIn(link, doc)
+        self.assertIn(b"**Merged**", doc)
+        self.assertIn(b"Independent verification: not established.", doc)
+        self.assertIn(b"source only; not a test run", doc)
+        # The same PR ID can now point to a different revision. The old test link no longer binds.
+        self.api.pulls[9]["merge_commit_sha"] = "e"*40
+        self.api.compare.update(base_commit={"sha": "e"*40}, merge_base_commit={"sha": "e"*40})
+        self.cli("sync")
+        doc = self.outputs()[1]
+        self.assertNotIn(link, doc)
+        self.assertIn(b"**Merged**", doc)
+        self.assertIn(b"Independent verification: not established.", doc)
+
+    def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
+        self.entry["regression_tests"] = [
+            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py"}
+        ]
+        self.save()
+        path = self.root/"data"/"records.json"
+        for state in ("open", "closed"):
+            with self.subTest(state=state):
+                self.api.pulls[9].update(state=state, merged=False, merged_at=None)
+                self.cli("sync")
+                self.cli("check")
+                self.assertNotIn(b"Curated regression source:", self.outputs()[1])
+                cache = json.loads(path.read_bytes())
+                cache["items"][REPO+"!9"]["sha"] = SHA
+                path.write_text(json.dumps(cache))
+                before = self.outputs()
+                try:
+                    for cmd in ("build", "check"):
+                        self.assertIn("Unexpected or missing implementation revision", self.cli(cmd, rc=2))
+                        self.assertEqual(before, self.outputs())
+                finally:
+                    del cache["items"][REPO+"!9"]["sha"]
+                    path.write_text(json.dumps(cache))
+
+    def test_invalid_source_link_cannot_change_published_files(self):
+        self.cli("sync")
+        before = self.outputs()
+        good = {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
+        for bad in ({"path": "https://elsewhere.example/test.py"}, {"path": "../test.py"},
+                    {"path": "/tests/test_case.py"}, {"lines": [11, 7]}, {"lines": [True, 11]},
+                    {"implementation": REPO+"!10"}, {"revision": "main"}):
+            with self.subTest(bad=bad):
+                self.entry["regression_tests"] = [dict(good, **bad)]
+                self.save()
+                self.cli("sync", rc=2)
+                self.assertEqual(before, self.outputs())
+
     def test_init_refuses_overwrite(self):
         self.cli("init", "--user", "octo", rc=2)
         self.assertTrue((self.root/"fixlog.json").exists())

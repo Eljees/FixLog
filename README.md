@@ -25,6 +25,8 @@ The interface could keep displaying an old path and active timeline after it rej
 
 - Issue: [jguida941/dijkstra-dashboard#11](https://github.com/jguida941/dijkstra-dashboard/issues/11)
 - [jguida941/dijkstra-dashboard!16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [jguida941/dijkstra-dashboard@cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): reference relationship; commit authored by the profile account; on the default branch.
+- Curated regression source: [tests/ui/test\_run\_transition.py](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
 - Independent verification: not established.
 
 ### A\* could select a more expensive route at small coordinate scales
@@ -33,6 +35,8 @@ The interface could keep displaying an old path and active timeline after it rej
 
 - Issue: [jguida941/dijkstra-dashboard#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
 - [jguida941/dijkstra-dashboard!16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [jguida941/dijkstra-dashboard@6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): reference relationship; commit authored by the profile account; on the default branch.
+- Curated regression source: [tests/core/test\_astar\_order.py](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) (source only; not a test run).
 - Independent verification: not established.
 
 ### Shared strategies treated valid falsy keys as missing

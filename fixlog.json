@@ -18,6 +18,21 @@
         {
           "ref": "jguida941/dijkstra-dashboard!16",
           "relation": "full"
+        },
+        {
+          "ref": "jguida941/dijkstra-dashboard@6a87ddd68cfc28376979d179b3783fcc5fd47122",
+          "relation": "reference"
+        }
+      ],
+      "regression_tests": [
+        {
+          "implementation": "jguida941/dijkstra-dashboard!16",
+          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98",
+          "path": "tests/core/test_astar_order.py",
+          "lines": [
+            27,
+            44
+          ]
         }
       ]
     },
@@ -30,6 +45,21 @@
         {
           "ref": "jguida941/dijkstra-dashboard!16",
           "relation": "full"
+        },
+        {
+          "ref": "jguida941/dijkstra-dashboard@cbde344450996b901c2c4c2d1ce85dd148148073",
+          "relation": "reference"
+        }
+      ],
+      "regression_tests": [
+        {
+          "implementation": "jguida941/dijkstra-dashboard!16",
+          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98",
+          "path": "tests/ui/test_run_transition.py",
+          "lines": [
+            31,
+            50
+          ]
         }
       ]
     },
