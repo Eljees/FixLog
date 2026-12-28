@@ -8,14 +8,29 @@ A linked change, its author, and where it landed are separate facts. A closed re
 
 [Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)
 
-## Featured
+## At a glance
 
-- **A\* could select a more expensive route at small coordinate scales** · Merged · [jguida941/dijkstra-dashboard#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
-  Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.
-- **Shared strategies treated valid falsy keys as missing** · Merged · [hypothesisworks/hypothesis#4992](https://github.com/hypothesisworks/hypothesis/issues/4992)
-  Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.
+**Journal entries: 3** · **With a qualifying default-branch change: 3**
+
+### Monthly activity
+
+Records with a qualifying change, grouped by their latest recorded date (UTC). One count per record, not per PR.
+
+| Month | Records | Relative activity |
+| --- | ---: | --- |
+| 2026-12 | 2 | `████████████` |
+| 2026-11 | 1 | `██████` |
 
 ## History
+
+| Date (UTC) | Project | Record | Status |
+| --- | --- | --- | --- |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged |
+| 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged |
+| 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged |
+
+<details>
+<summary>Show source links and notes</summary>
 
 ### A rejected run left the previous route on screen
 
@@ -33,6 +48,8 @@ The interface could keep displaying an old path and active timeline after it rej
 
 **Merged** · 2026-12-16 UTC · Issue closed · Algorithm correctness
 
+Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.
+
 - Issue: [jguida941/dijkstra-dashboard#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
 - [jguida941/dijkstra-dashboard!16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [jguida941/dijkstra-dashboard@6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): reference relationship; commit authored by the profile account; on the default branch.
@@ -43,6 +60,10 @@ The interface could keep displaying an old path and active timeline after it rej
 
 **Merged** · 2026-11-30 UTC · Issue closed · Property testing
 
+Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.
+
 - Issue: [hypothesisworks/hypothesis#4992](https://github.com/hypothesisworks/hypothesis/issues/4992)
 - [hypothesisworks/hypothesis!4993](https://github.com/hypothesisworks/hypothesis/pull/4993): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
 - Independent verification: not established.
+
+</details>

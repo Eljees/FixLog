@@ -1,6 +1,6 @@
 # Using FixLog
 
-FixLog turns public GitHub contributions into a journal, not a bug counter. It discovers artifacts automatically; **you decide which defect a change addresses**. The README is generated. Edit `fixlog.json`, not the Markdown or observations.
+FixLog turns public GitHub contributions into a journal, not a bug counter. It discovers artifacts automatically; **you decide which defect a change addresses**. The README is generated. It opens with an activity summary and dated index; expand the evidence section for notes, links and verification status. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
 
 ## Get started
 

@@ -9,9 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from fixlog.cli import main
+from fixlog.model import configuration, validate_state
+from fixlog.render import render
 
 REPO, FORK = "octo/project", "octo/fork"
-DAY, LATER = "2026-01-01", "2026-01-03"
+DAY, LATER = "2026-01-01", "2026-02-03"
 DIRECT, REFERENCED = REPO + "@" + "a"*40, REPO + "@" + "b"*40
 
 
@@ -102,6 +104,18 @@ class Today(unittest.TestCase):
             "  PR merge date: "+REPO+"!3",
         ])
         self.assertEqual(before, self.files())
+
+    def test_dashboard_counts_each_eligible_record_once_at_its_latest_date(self):
+        c = configuration(json.loads((self.root/"fixlog.json").read_bytes()))
+        state = validate_state(c, self.state)
+        c["entries"][0]["title"] += " | literal"
+        doc = render(c, state)
+        self.assertIn("| 2026-02 | 1 |", doc)
+        self.assertIn("| 2026-01 | 2 |", doc)
+        self.assertIn("qualifying default-branch change: 3", doc)
+        self.assertIn(r"First qualifying defect \| literal", doc)
+        self.assertEqual(doc.count("<details>"), 1)
+        self.assertIn("Independent verification: not established.", doc.split("<details>", 1)[1])
 
     def test_default_utc_date_empty_and_malformed_are_distinct(self):
         with patch("fixlog.cli.utc_today", return_value=DAY):
