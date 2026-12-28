@@ -197,14 +197,13 @@ def validate_state(c, s, *, allow_unpinned=False):
     return s
 
 
-def status(entry, state):
-    """Return the strongest attributable contribution, its attestation, and date."""
+CURRENT_FULL = 7
+
+
+def implementation_choices(entry, state):
+    """Yield the single shared attribution and integration ranking for each linked change."""
     rows = state["items"]
-    anchor = subject(entry)
-    case = rows.get(anchor)
-    need(case is not None, "Missing refreshed subject; run sync.")
-    choices = [(0, "Reported" if "issue" in entry and case["own"] else "No attributable implementation", case["date"])]
-    okay = set()
+    anchor_repo, _, _ = ref_parts(subject(entry))
     for link in entry["implementations"]:
         key, relation = link["ref"], link["relation"]
         row = rows.get(key)
@@ -231,14 +230,32 @@ def status(entry, state):
             rank, label = 4, "Outside default branch"
         elif state["repos"][r]["fork"]:
             rank, label = 5, "In fork"
-        elif ref_parts(anchor)[0] != r:
+        elif anchor_repo != r:
             rank, label = 5, "In another repository"
         elif relation == "partial":
             rank, label = 6, "Partial contribution"
         else:
-            rank, label = 7, "Merged" if kind == "!" else "On default branch"
-            okay.add((key, row.get("sha")))
+            rank, label = CURRENT_FULL, "Merged" if kind == "!" else "On default branch"
+        yield rank, label, key, row
+
+
+def qualifying_changes(entry, state):
+    """Full attributed changes confirmed on the default branch of the issue repository."""
+    need(subject(entry) in state["items"], "Missing refreshed subject; run sync.")
+    return ((key, row) for rank, _, key, row in implementation_choices(entry, state) if rank == CURRENT_FULL)
+
+
+def status(entry, state):
+    """Return the strongest attributable contribution, its attestation, and date."""
+    anchor = subject(entry)
+    case = state["items"].get(anchor)
+    need(case is not None, "Missing refreshed subject; run sync.")
+    choices = [(0, "Reported" if "issue" in entry and case["own"] else "No attributable implementation", case["date"])]
+    okay = set()
+    for rank, label, key, row in implementation_choices(entry, state):
         choices.append((rank, label, row["date"]))
+        if rank == CURRENT_FULL:
+            okay.add((key, row.get("sha")))
     _, label, date = max(choices, key=lambda q: (q[0], q[2], q[1]))
     att = None
     requested = entry.get("verification")

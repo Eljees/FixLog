@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import tempfile
 
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
-from .model import Problem, configuration, need, subject, validate_state
+from .model import Problem, configuration, day, need, qualifying_changes, ref_parts, subject, validate_state
 from .render import MARK, render
 
 
@@ -62,6 +63,29 @@ def writer(root):
         lock.unlink(missing_ok=True)
 
 
+def utc_today():
+    return dt.datetime.now(dt.timezone.utc).date().isoformat()
+
+
+def date_view(config, state, when):
+    out = [f"Recorded fix activity for {when} UTC (saved observations):"]
+    excluded = set(config["exclude"])
+    for entry in sorted(config["entries"], key=subject):
+        anchor = subject(entry)
+        if anchor in excluded:
+            continue
+        changes = sorted(key for key, row in qualifying_changes(entry, state) if row["date"] == when)
+        if changes:
+            note = f" (issue {state['items'][anchor]['state']})" if "issue" in entry else ""
+            out.append(f"{anchor} | {entry['title']}{note}")
+            for key in changes:
+                basis = "PR merge date" if ref_parts(key)[1] == "!" else "Committer date, not landing date"
+                out.append(f"  {basis}: {key}")
+    if len(out) == 1:
+        out.append("No qualifying changes recorded.")
+    return "\n".join(out)
+
+
 def run(args, api=None):
     root = args.root
     config_path, state_path, readme = root/"fixlog.json", root/"data"/"records.json", root/"README.md"
@@ -78,6 +102,12 @@ def run(args, api=None):
                 c["since"] = args.since
             write(config_path, encode(configuration(c)))
         print("Created fixlog.json. Next: fixlog sync, then fixlog review.")
+        return 0
+    if args.command == "today":
+        when = args.date if args.date is not None else utc_today()
+        need(day(when), "Use YYYY-MM-DD for a valid UTC date.")
+        c = configuration(read(config_path))
+        print(date_view(c, validate_state(c, read(state_path)), when))
         return 0
     initial = config_path.read_bytes()
     c = configuration(json.loads(initial, object_pairs_hook=pairs))
@@ -152,6 +182,8 @@ def main(argv=None):
     exclude = commands.add_parser("exclude", help="hide a public record or review candidate while retaining its curation")
     exclude.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
     exclude.add_argument("--undo", action="store_true", help="remove the explicit exclusion")
+    today = commands.add_parser("today", help="show eligible changes recorded for a UTC date without syncing")
+    today.add_argument("--date", metavar="YYYY-MM-DD", help="select a UTC date (default: today)")
     for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
                       ("review", "list uncurated public contributions"), ("check", "validate records and generated README offline")]:
         commands.add_parser(cmd, help=desc)
