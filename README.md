@@ -14,7 +14,7 @@ A linked change, its author, and where it landed are separate facts. A closed re
 
 GitHub-linked bug records: 1. Other entries are curated.
 
-Unconfirmed link suggestions in `fixlog review` (not counted): 1.
+Unconfirmed link suggestions in `fixlog review` (not counted): 3.
 
 ### Monthly activity
 

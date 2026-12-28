@@ -164,6 +164,14 @@
   },
   "suggestions": [
     {
+      "issue": "hypothesisworks/hypothesis#4994",
+      "ref": "hypothesisworks/hypothesis!5000"
+    },
+    {
+      "issue": "hypothesisworks/hypothesis#5002",
+      "ref": "hypothesisworks/hypothesis!5007"
+    },
+    {
       "issue": "jguida941/pysort-visualizer#2",
       "ref": "jguida941/pysort-visualizer@e0b26bab3349c89e590a672557347356e4023e54"
     }
