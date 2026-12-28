@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "user": "jguida941",
+  "since": "2026-11-29",
+  "repositories": [
+    "jguida941/dijkstra-dashboard",
+    "hypothesisworks/hypothesis"
+  ],
+  "exclude": [],
+  "entries": [
+    {
+      "issue": "jguida941/dijkstra-dashboard#6",
+      "title": "A* could select a more expensive route at small coordinate scales",
+      "description": "Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.",
+      "category": "Algorithm correctness",
+      "featured": true,
+      "implementations": [
+        {
+          "ref": "jguida941/dijkstra-dashboard!16",
+          "relation": "full"
+        }
+      ]
+    },
+    {
+      "issue": "jguida941/dijkstra-dashboard#11",
+      "title": "A rejected run left the previous route on screen",
+      "category": "State management",
+      "description": "The interface could keep displaying an old path and active timeline after it rejected a new run.",
+      "implementations": [
+        {
+          "ref": "jguida941/dijkstra-dashboard!16",
+          "relation": "full"
+        }
+      ]
+    },
+    {
+      "issue": "hypothesisworks/hypothesis#4992",
+      "title": "Shared strategies treated valid falsy keys as missing",
+      "category": "Property testing",
+      "description": "Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.",
+      "featured": true,
+      "implementations": [
+        {
+          "ref": "hypothesisworks/hypothesis!4993",
+          "relation": "full"
+        }
+      ]
+    }
+  ]
+}

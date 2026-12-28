@@ -1,0 +1,42 @@
+import unittest
+
+from fixlog.model import status
+
+
+class Rules(unittest.TestCase):
+    def setUp(self):
+        self.issue = "example/app#4"
+        self.pr = "example/app!9"
+        self.entry = {"issue": self.issue, "title": "Wrong total", "implementations": [
+            {"ref": self.pr, "relation": "full"}]}
+        self.state = {"repos": {"example/app": {"id": 23, "fork": False}},
+                      "items": {self.issue: {"own": True, "state": "closed", "date": "2026-01-01"},
+                                self.pr: {"own": True, "state": "merged-default",
+                                          "date": "2026-01-02", "sha": "a" * 40}}}
+
+    def answer(self):
+        return status(self.entry, self.state)[0]
+
+    def test_other_authors_merge(self):
+        self.state["items"][self.pr]["own"] = False
+        self.assertEqual(self.answer(), "Reported")
+        self.state["items"][self.pr]["own"] = True
+        self.assertEqual(self.answer(), "Merged")
+
+    def test_unrelated_merge(self):
+        self.entry["implementations"][0]["relation"] = "reference"
+        self.assertEqual(self.answer(), "Reported")
+
+    def test_partial_and_fork(self):
+        self.entry["implementations"][0]["relation"] = "partial"
+        self.assertEqual(self.answer(), "Partial contribution")
+        self.state["repos"]["example/app"]["fork"] = True
+        self.assertEqual(self.answer(), "In fork")
+
+    def test_revert_is_not_another_authors_fix(self):
+        rev = "example/app!14"
+        self.entry["implementations"][0]["reverted_by"] = rev
+        self.state["items"][rev] = {"own": False, "state": "merged-default", "date": "2026-02-02", "sha": "b"*40}
+        self.assertEqual(self.answer(), "Reverted")
+        self.state["items"][rev]["state"] = "closed-unmerged"
+        self.assertEqual(self.answer(), "Merged")

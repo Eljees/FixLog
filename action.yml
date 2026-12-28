@@ -1,0 +1,12 @@
+name: FixLog
+description: Refresh the caller's public contribution records and Markdown; does not commit or push.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        FIXLOG_TOOL_DIR: ${{ github.action_path }}
+      run: |
+        cd "$FIXLOG_TOOL_DIR"
+        python3 -B -m fixlog --root "$GITHUB_WORKSPACE" sync
+        python3 -B -m fixlog --root "$GITHUB_WORKSPACE" check

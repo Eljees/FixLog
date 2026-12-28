@@ -1,0 +1,109 @@
+# Using FixLog
+
+FixLog turns public GitHub contributions into a journal, not a bug counter. It discovers artifacts automatically; **you decide which defect a change addresses**. The README is generated. Edit `fixlog.json`, not the Markdown or observations.
+
+## Get started
+
+Python 3.10 or newer; no runtime dependencies, AI service, server, or GitHub CLI.
+
+```sh
+git clone https://github.com/jguida941/fixlog.git
+cd fixlog
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+fixlog --help
+```
+
+From the source checkout, `python3 -m fixlog` also works without installation. To create a separate journal:
+
+```sh
+mkdir my-journal && cd my-journal
+fixlog init --user octocat --repo octocat/hello-world --since 2026-01-01
+fixlog sync
+fixlog review
+```
+
+The optional inclusive UTC discovery date limits searches (creation date for issues and PRs, author date for commits). Curated entries are refreshed regardless of age. Repeat `--repo` or edit the repository list to include both personal and external projects. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If a login is reused by a different account, sync refuses to attach the previous history to it. Init won't replace an existing README.
+
+## Curate one entry
+
+Add an object to the `entries` array in `fixlog.json` and run `fixlog sync`. This **illustrative**, not historical, example shows the format:
+
+```json
+{
+  "issue": "example/project#42",
+  "title": "Changing display units changed the total",
+  "category": "Arithmetic",
+  "description": "The display conversion should not alter the underlying measurement.",
+  "featured": true,
+  "implementations": [
+    {"ref": "example/project!51", "relation": "partial"},
+    {"ref": "example/project@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relation": "full"}
+  ]
+}
+```
+
+Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be explicitly configured and public. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The journal will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. No arbitrary remote issue bodies, titles, comments, e-mails, or commit messages enter your journal. Editorial text is yours to review before publication.
+
+| Public evidence | Decision |
+|---|---|
+| You opened an issue with no attributable implementation | Reported, even when closed |
+| Another account submitted the referenced PR | Not credited to you; comments, assignment and closing are never authorship |
+| You submitted a linked PR | Proposed, or closed without merge |
+| Your full PR merged into the issue repository's default branch and the current tip contains that merge revision | Merged contribution; not proof that the defect disappeared |
+| Your linked direct commit is in that default branch's history | On default branch; commit author must be linked to your GitHub account |
+| A fork or another repository contains your implementation | Labeled separately; never treated as acceptance by the issue's upstream |
+| A linked implementation covered only part of the issue | Partial relationship, even if merged |
+| A closed issue reopens | Historical contribution retained, issue shown as open/reopened |
+| A named reversal landed | Curated implementation marked reverted, not removed from history |
+
+`reverted_by` is an optional public PR or full commit ID on an implementation. It is an editorial assertion about the relationship; FixLog checks whether the reversal actually reached the same repository's default branch. It does not infer arbitrary semantic reversions or value authorship from commit messages. If another full implementation still stands, the stronger surviving contribution remains visible. A PR author is the submitter, not necessarily the author of every changed line. Integration here is not release. Branch membership refers to the default branch at observation, not a promise that a deployment contains the change. A reset default branch with the same name retains the historic merge but does not earn a claim of current inclusion or independent verification. The exact compared default tip is recorded for replay. An ancestry check alone cannot detect an ordinary later commit undoing behavior: record semantic reversals explicitly. Where multiple contributions exist the headline presents the strongest one; each relationship is listed below.
+
+### Independent verification
+
+A file named “test” or a green PR badge is not independent evidence. Optional attestation: a different named GitHub user posts this exact line as the **entire public comment on the defect issue**, after independently checking the named revision:
+
+```text
+FixLog verified: example/project#42 example/project!51 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+The entry can then include:
+
+```json
+"verification": {
+  "implementation": "example/project!51",
+  "issue_comment_id": 12345678,
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+```
+
+FixLog checks comment identity and author, the exact subject and revision, and that a full credited implementation is current and the issue closed. This is linked *human-reported verification*, not a test run by FixLog or proof that two accounts are independently controlled. Without it, verification is “not established.” No one needs to post a comment to record ordinary contribution history.
+
+## Rebuild and review
+
+- `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push.
+- `fixlog review` shows discovered public item IDs not yet curated. A discovered PR or commit is not automatically a defect fix. The local journal intentionally retains previously discovered candidates; the candidate list is not a current integration claim.
+- `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
+- An anonymous public-repository check is required at the start and end of sync. The optional `FIXLOG_GITHUB_TOKEN` is for reading public API objects at higher rate limits, not for including private sources. Live sync refuses changed identities, malformed or partial responses, pagination holes and GitHub's 1,000-result search boundary. To narrow the window for discovery, set `since` in the config. API rate limits are not negative evidence; retry later. Searches cover the configured public repositories, not all forks, branches, or GitHub history.
+- A failed **read** does not publish partial state. A single writer prepares and validates both outputs; files are replaced atomically, individually. If killed between replacements, the canonical snapshot is complete, but README may be old. After confirming no writer is running, remove the stale `.fixlog.lock`, run `fixlog build`, then `fixlog check`. In GitHub Actions neither file is committed unless sync and check finish. Don't run competing writers or manually edit generated files.
+- Removing a configured source is an intentional editorial choice, not absence-of-fix evidence. A repository that has become private causes sync to stop; it cannot retroactively erase previously published Git history.
+
+## Scheduled updates
+
+The included workflow runs daily at **08:37 UTC** and can be launched with **Actions → Refresh public fix history → Run workflow**. Enable Actions and permit the GitHub Actions token to update the target repository; branch rules can require a separate publication step. Only changed generated files are committed. No token is needed for offline use. Fork this repo and adjust `fixlog.json` to use the complete example, or call the composite action from your own checked-out journal:
+
+```yaml
+- uses: jguida941/fixlog@YOUR_REVIEWED_COMMIT_SHA
+```
+
+That action updates files only. Your workflow chooses whether to commit them. Pin a real reviewed release commit in place of the placeholder. It requires a Linux runner with Python 3.10+ and a checked-out journal in the workspace.
+
+## Developing
+
+```sh
+python3 -B -m unittest discover -v
+python3 -B -m fixlog check
+```
+
+The test suite uses synthetic public records and never needs credentials or a network connection. The checked-in example includes links to sources for Justin Guida's public entries; no test execution or fix counts are invented.

@@ -1,0 +1,396 @@
+"""Exercise the public CLI with typed responses from a synthetic GitHub repository."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+import io
+from http.client import IncompleteRead
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from fixlog.cli import main
+from fixlog.github import GitHub, search
+from fixlog.model import Problem
+
+REPO = "octo/project"
+BASE = "https://github.com/" + REPO
+SHA = "a" * 40
+DATE = "2026-01-01T12:00:00Z"
+
+
+def issue(n, user="octo", state="closed"):
+    return {"number": n, "user": {"login": user, "id": 7 if user == "octo" else 8}, "state": state, "html_url": f"{BASE}/issues/{n}",
+            "created_at": DATE, "closed_at": DATE if state == "closed" else None,
+            "title": "Do not publish uncurated text", "body": "do-not-print-this-body", "assignees": [{"login": "octo"}]}
+
+
+def pr(n=9, user="octo"):
+    return {"number": n, "user": {"login": user, "id": 7 if user == "octo" else 8}, "state": "closed", "merged": True, "merged_at": DATE,
+            "merge_commit_sha": SHA, "base": {"ref": "main", "repo": {"id": 23, "full_name": REPO}},
+            "html_url": f"{BASE}/pull/{n}", "created_at": DATE, "closed_at": DATE}
+
+
+class API:
+    def __init__(self):
+        self.repo = {"id": 23, "full_name": REPO, "default_branch": "main", "fork": False,
+                     "visibility": "public", "private": False}
+        self.issues = {4: issue(4), 5: issue(5), 6: issue(6, "other")}
+        self.pulls = {9: pr(), 10: pr(10, "other")}
+        self.responses = {}
+        self.calls = []
+        self.comment = {"id": 88, "html_url": BASE + "/issues/4#issuecomment-88",
+                        "issue_url": "https://api.github.com/repos/" + REPO + "/issues/4",
+                        "user": {"login": "reviewer", "id": 44, "type": "User"},
+                        "body": f"FixLog verified: {REPO}#4 {REPO}!9 {SHA}"}
+        self.compare = {"status": "ahead", "base_commit": {"sha": SHA}, "merge_base_commit": {"sha": SHA}}
+        self.repo_end = None
+        self.uid = 7
+
+    def get(self, path, *, public_probe=False):
+        self.calls.append((path, public_probe))
+        if path == "/users/octo":
+            return {"login": "octo", "id": self.uid, "type": "User"}, False
+        base = "/repos/" + REPO
+        if path == base:
+            n = self.calls.count((path, public_probe))
+            return deepcopy((self.repo_end if n > 1 else None) or self.repo), False
+        if path.startswith("/search/"):
+            q = parse_qs(urlsplit(path).query)
+            qualifier = q["q"][0]
+            k = "!" if "is:pr" in qualifier else ("#" if "is:issue" in qualifier else "@")
+            page = int(q["page"][0])
+            if (k, page) in self.responses:
+                answer = self.responses[k, page]
+                if isinstance(answer, Exception):
+                    raise answer
+                return deepcopy(answer)
+            if k == "!":
+                items = [{**row, "pull_request": {}} for row in self.pulls.values() if row["user"]["login"] == "octo"]
+            elif k == "#":
+                items = [r for r in self.issues.values() if r["user"]["login"] == "octo"]
+            else:
+                items = [{"sha": SHA, "author": {"login": "octo", "id": 7}, "repository": {"full_name": REPO},
+                          "html_url": BASE + "/commit/" + SHA}]
+            return {"total_count": len(items), "incomplete_results": False, "items": deepcopy(items)}, False
+        if path == base + "/issues/comments/88":
+            return deepcopy(self.comment), False
+        if path.startswith(base + "/issues/"):
+            return deepcopy(self.issues[int(path.rsplit("/", 1)[1])]), False
+        if path.startswith(base + "/pulls/"):
+            return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
+        if path == base + "/commits/main":
+            return {"sha": "b"*40}, False
+        if path == base + "/commits/" + SHA:
+            return {"author": {"login": "octo", "id": 7}, "html_url": BASE + "/commit/" + SHA, "sha": SHA,
+                    "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}}}, False
+        if path.startswith(base + "/compare/"):
+            return deepcopy(self.compare), False
+        raise AssertionError(path)
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.api = API()
+        self.entry = {"issue": REPO+"#4", "title": "Manual title", "description": "Curated description.",
+                      "featured": True, "implementations": [{"ref": REPO+"!9", "relation": "full"}]}
+        self.config = {"version": 1, "user": "octo", "repositories": [REPO], "entries": [self.entry], "exclude": []}
+        self.save()
+        self.patch = patch("fixlog.cli.GitHub", return_value=self.api)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def save(self):
+        (self.root/"fixlog.json").write_text(json.dumps(self.config))
+
+    def cli(self, *args, rc=0):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(["--root", str(self.root), *args])
+        self.assertEqual(code, rc, err.getvalue())
+        return out.getvalue() + err.getvalue()
+
+    def outputs(self):
+        return tuple((self.root/p).read_bytes() for p in ("data/records.json", "README.md"))
+
+    def test_roundtrip_and_curation(self):
+        authored = (self.root/"fixlog.json").read_bytes()
+        self.cli("sync")
+        result = self.outputs()
+        self.assertIn(b"**Merged**", result[1])
+        self.assertIn(b"Curated description", result[1])
+        self.assertNotIn(b"do-not-print", b"".join(result))
+        self.assertNotIn(b"Do not publish", b"".join(result))
+        self.assertIn(REPO+"#5", self.cli("review"))
+        self.assertNotIn(REPO+"#4", self.cli("review"))
+        self.cli("build")
+        self.cli("check")
+        self.cli("sync")
+        self.assertEqual(result, self.outputs())
+        self.assertEqual(authored, (self.root/"fixlog.json").read_bytes())
+        self.assertTrue(all(anon for path, anon in self.api.calls if path == "/repos/"+REPO))
+
+    def test_no_issue_only_attribution(self):
+        self.api.pulls[9] = pr(9, "someone-else")
+        self.cli("sync")
+        self.assertIn(b"**Reported**", self.outputs()[1])
+        self.api.issues[4]["user"] = {"login": "someone-else", "id": 8}
+        self.cli("sync")
+        self.assertIn(b"**No attributable implementation**", self.outputs()[1])
+
+    def test_partial_reopen_and_an_authored_commit(self):
+        self.entry["implementations"][0]["relation"] = "partial"
+        self.save()
+        self.cli("sync")
+        self.assertIn(b"**Partial contribution**", self.outputs()[1])
+        self.api.issues[4] = issue(4, state="open")
+        self.entry["implementations"].append({"ref": REPO+"@"+SHA, "relation": "full"})
+        self.save()
+        self.cli("sync")
+        self.assertIn(b"**On default branch**", self.outputs()[1])
+        self.assertIn(b"Issue reopened", self.outputs()[1])
+        self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
+        self.cli("sync")
+        self.assertIn(b"outside the default branch", self.outputs()[1])
+        self.assertIn(b"historically merged", self.outputs()[1])
+
+    def test_fork_merge_and_another_open_issue_are_not_upstream(self):
+        self.api.repo["fork"] = True
+        extra = deepcopy(self.entry)
+        extra.update(issue=REPO+"#5", title="A second defect", featured=False)
+        self.config["entries"].append(extra)
+        self.save()
+        self.cli("sync")
+        self.assertEqual(self.outputs()[1].count(b"**In fork**"), 2)
+        self.assertNotIn(b"**Merged**", self.outputs()[1])
+
+    def test_two_defects_one_change_not_every_mention(self):
+        extra = deepcopy(self.entry)
+        extra.update(issue=REPO+"#5", title="Second defect")
+        self.config["entries"].append(extra)
+        self.api.pulls[9]["body"] = "Refs #4, #5, #6. Fixes #999. Closes octo/unconfigured#2."
+        self.save()
+        self.cli("sync")
+        doc = self.outputs()[1].decode()
+        self.assertEqual(doc.count("**Merged**"), 2)
+        self.assertNotIn("#999", doc)
+        self.assertNotIn("unconfigured", doc)
+        self.assertNotIn("#6", doc)
+
+    def test_opt_out(self):
+        self.config["exclude"] = [REPO+"#4", REPO+"#5"]
+        self.save()
+        self.cli("sync")
+        data, doc = self.outputs()
+        self.assertNotIn(b"Curated description.", doc)
+        self.assertNotIn((REPO+"#5").encode(), data)
+        self.assertNotIn(b"**Merged**", doc)
+
+    def test_incomplete_interrupted_and_private_keep_previous_snapshot(self):
+        self.cli("sync")
+        before = self.outputs()
+        self.api.responses["!", 1] = ({"incomplete_results": True, "total_count": 1, "items": []}, False)
+        self.cli("sync", rc=2)
+        self.assertEqual(before, self.outputs())
+        self.api.responses["!", 1] = OSError("anything sensitive")
+        self.assertNotIn("anything sensitive", self.cli("sync", rc=2))
+        self.assertEqual(before, self.outputs())
+        self.api.responses.clear()
+        self.api.repo_end = dict(self.api.repo, private=True, visibility="private")
+        self.cli("sync", rc=2)
+        self.assertEqual(before, self.outputs())
+
+    def test_missing_changed_and_reused_repository(self):
+        self.cli("sync")
+        original = self.outputs()
+        for changes in ({"id": 999}, {"visibility": "internal"}, {"full_name": "octo/replacement"}):
+            with self.subTest(changes=changes):
+                self.api.repo_end = dict(self.api.repo, **changes)
+                self.cli("sync", rc=2)
+                self.assertEqual(self.outputs(), original)
+
+    def test_verification_is_exact_and_independently_attributed(self):
+        self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
+        self.save()
+        self.cli("sync")
+        self.assertIn(b"Verification attested by a distinct GitHub account", self.outputs()[1])
+        for patch_fields in ({"user": {"login": "octo", "id": 7, "type": "User"}},
+                             {"body": "An unrelated test passed."}, {"body": self.api.comment["body"].replace("#4", "#5")}):
+            old = deepcopy(self.api.comment)
+            self.api.comment.update(patch_fields)
+            self.cli("sync")
+            self.assertIn(b"not established", self.outputs()[1])
+            self.api.comment = old
+        self.api.comment["html_url"] = BASE + "/issues/5#issuecomment-88"
+        self.cli("sync", rc=2)
+
+    def test_duplicate_permuted_pages_each_once_and_refuse_holes(self):
+        def page(rows, total=2):
+            return {"items": rows, "incomplete_results": False, "total_count": total}
+        a, b = issue(4), issue(5)
+        self.api.responses["#", 1] = page([a]), True
+        self.api.responses["#", 2] = page([b, a]), False
+        self.assertEqual(search(self.api, REPO, "octo", "#", None), {REPO+"#4", REPO+"#5"})
+        self.cli("sync")
+        before = self.outputs()
+        self.api.responses["#", 1] = page([b, a]), True
+        self.api.responses["#", 2] = page([a]), False
+        self.cli("sync")
+        self.assertEqual(self.outputs(), before)
+        for replacement in ((page([]), False), (page([a], 1), False), (page([a], 1000), False)):
+            self.api.responses["#", 1] = page([a]), True
+            self.api.responses["#", 2] = replacement
+            with self.assertRaises(Problem):
+                search(self.api, REPO, "octo", "#", None)
+            self.cli("sync", rc=2)
+            self.assertEqual(self.outputs(), before)
+
+    def test_bad_search_identity_never_becomes_public(self):
+        self.api.responses["#", 1] = ({"items": [issue(4, user="other")], "total_count": 1, "incomplete_results": False}, False)
+        self.cli("sync", rc=2)
+        self.assertFalse((self.root/"data"/"records.json").exists())
+
+    def test_edited_display_and_stale_lock_are_detected(self):
+        self.cli("sync")
+        readme = self.root/"README.md"
+        readme.write_text("Personal notes, not generated")
+        self.cli("check", rc=2)
+        self.cli("build", rc=2)
+        self.assertEqual(readme.read_text(), "Personal notes, not generated")
+        (self.root/".fixlog.lock").touch()
+        self.cli("sync", rc=2)
+
+    def test_default_branch_was_reset_but_its_name_is_unchanged(self):
+        self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
+        self.save()
+        self.cli("sync")
+        before = self.outputs()[1]
+        self.assertIn(b"**Merged**", before)
+        self.assertIn(b"Verification attested by a distinct GitHub account", before)
+        self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
+        self.cli("sync")
+        after = self.outputs()[1]
+        self.assertIn(b"**Historical merge only**", after)
+        self.assertIn(b"not established", after)
+        self.assertIn(b"historically merged", after)
+
+    def test_original_other_branch_does_not_imply_absence_from_default(self):
+        self.api.pulls[9]["base"]["ref"] = "integration"
+        self.entry["implementations"].append({"ref": REPO+"@"+SHA, "relation": "reference"})
+        self.save()
+        self.cli("sync")
+        state, doc = self.outputs()
+        facts = json.loads(state)["items"]
+        self.assertEqual(facts[REPO+"!9"]["state"], "merged-other")
+        self.assertEqual(facts[REPO+"@"+SHA]["state"], "default")
+        self.assertIn(b"**Merged into another branch**", doc)
+        self.assertNotIn(b"**Outside default branch**", doc)
+
+    def test_change_without_issue_and_no_fabricated_report(self):
+        self.entry["change"] = self.entry.pop("issue").replace("#4", "@"+SHA)
+        self.entry["implementations"] = [{"ref": self.entry["change"], "relation": "full"}]
+        self.save()
+        self.cli("sync")
+        doc = self.outputs()[1]
+        self.assertIn(b"**On default branch**", doc)
+        self.assertIn(b"No linked issue", doc)
+        self.assertNotIn(b"Issue closed", doc)
+        self.entry["change"] = REPO+"!9"
+        self.entry["implementations"] = [{"ref": REPO+"!9", "relation": "full"}]
+        self.save()
+        self.cli("sync")
+        self.assertIn(b"**Merged**", self.outputs()[1])
+
+    def test_verification_fails_when_marker_is_an_example(self):
+        self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
+        self.save()
+        self.api.comment["body"] = "I did not verify it. Example marker:\n" + self.api.comment["body"]
+        self.cli("sync")
+        self.assertIn(b"Independent verification: not established.", self.outputs()[1])
+
+    def test_excluded_reversal_not_rendered(self):
+        self.entry["implementations"][0]["reverted_by"] = REPO+"!10"
+        self.config["exclude"] = [REPO+"!10"]
+        self.save()
+        self.cli("sync", rc=2)
+        self.assertFalse((self.root/"README.md").exists())
+
+    def test_offline_old_snapshot_cannot_claim_current_tip(self):
+        self.cli("sync")
+        path = self.root/"data"/"records.json"
+        old = json.loads(path.read_bytes())
+        del old["repos"][REPO]["default_tip"]
+        path.write_text(json.dumps(old))
+        self.cli("build", rc=2)
+        self.cli("sync")
+        self.cli("check")
+
+    def test_external_file_never_used_as_generated_data(self):
+        self.cli("sync")
+        out = self.root/"README.md"
+        original = out.read_bytes()
+        out.unlink()
+        source = self.root/"notes.txt"
+        source.write_bytes(original)
+        out.symlink_to(source)
+        self.cli("sync", rc=2)
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_profile_login_reused_never_inherits_old_history(self):
+        self.cli("sync")
+        original = self.outputs()
+        self.api.uid = 77
+        self.cli("sync", rc=2)
+        self.assertEqual(self.outputs(), original)
+
+    def test_foreign_numeric_author_having_same_login_never_earns_credit(self):
+        self.cli("sync")
+        self.api.pulls[9]["user"]["id"] = 999
+        self.api.responses["!", 1] = ({"items": [], "total_count": 0, "incomplete_results": False}, False)
+        self.cli("sync")
+        self.assertIn(b"**Reported**", self.outputs()[1])
+        self.assertNotIn(b"**Merged**", self.outputs()[1])
+        self.api.pulls[9]["user"]["id"] = 7
+        self.cli("sync")
+        self.assertIn(b"**Merged**", self.outputs()[1])
+
+    def test_saved_author_claim_must_match_numeric_identity(self):
+        self.api.pulls[9] = pr(9, "another-author")
+        self.cli("sync")
+        self.cli("build")
+        self.cli("check")
+        state, doc = self.outputs()
+        self.assertIn(b"**Reported**", doc)
+        corrupt = json.loads(state)
+        corrupt["items"][REPO+"!9"]["own"] = True
+        path = self.root/"data"/"records.json"
+        path.write_text(json.dumps(corrupt))
+        before = self.outputs()
+        for cmd in ("build", "check"):
+            with self.subTest(command=cmd):
+                error = self.cli(cmd, rc=2)
+                self.assertIn("does not match the author's identity", error)
+                self.assertEqual(self.outputs(), before)
+        path.write_bytes(state)
+        self.cli("build")
+        self.cli("check")
+        self.assertEqual(self.outputs(), (state, doc))
+
+    def test_truncated_http_is_a_clean_failure(self):
+        real = GitHub()
+        from unittest.mock import MagicMock
+        response = MagicMock()
+        response.__enter__.return_value.read.side_effect = IncompleteRead(b"do-not-publish", 3)
+        with patch.object(real._client, "open", return_value=response):
+            with self.assertRaises(Problem) as raised:
+                real.get("/users/octo")
+        self.assertNotIn("do-not-publish", str(raised.exception))
+
+    def test_init_refuses_overwrite(self):
+        self.cli("init", "--user", "octo", rc=2)
+        self.assertTrue((self.root/"fixlog.json").exists())

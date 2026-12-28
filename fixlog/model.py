@@ -1,0 +1,224 @@
+"""Repository-scoped identifiers, curation, observed facts and derived decisions."""
+
+import datetime as dt
+import re
+
+
+class Problem(ValueError):
+    """An input cannot support a public claim."""
+
+
+def need(condition, message):
+    if not condition:
+        raise Problem(message)
+
+
+LOGIN = r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?"
+REPO = LOGIN + r"/[a-z0-9_.-]{1,100}"
+REF = re.compile(rf"({REPO})([#!@])([1-9][0-9]*|[0-9a-f]{{40}})\Z")
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+NAT = re.compile(r"[1-9][0-9]*\Z")
+
+
+def login(s):
+    return isinstance(s, str) and re.fullmatch(LOGIN, s) is not None
+
+
+def repo(s):
+    return (isinstance(s, str) and re.fullmatch(REPO, s) is not None
+            and s.split("/")[1] not in (".", ".."))
+
+
+def ref_parts(key):
+    m = REF.fullmatch(key) if isinstance(key, str) else None
+    need(m and repo(m[1]) and (SHA.fullmatch(m[3]) if m[2] == "@" else NAT.fullmatch(m[3])),
+         "Invalid artifact ID; use owner/repo#issue, !PR or @full-sha.")
+    return m.groups()
+
+
+def url(key):
+    r, kind, ref = ref_parts(key)
+    part = {"#": "issues", "!": "pull", "@": "commit"}[kind]
+    return f"https://github.com/{r}/{part}/{ref}"
+
+
+def day(s):
+    try:
+        need(isinstance(s, str) and len(s) == 10, "Expected an ISO calendar date.")
+        return dt.date.fromisoformat(s).isoformat() == s
+    except ValueError:
+        return False
+
+
+def text_value(x, limit=240):
+    return isinstance(x, str) and 0 < len(x) <= limit and x.strip() == x and x.isprintable()
+
+
+def keys(value, required, optional=()):
+    need(isinstance(value, dict) and set(required) <= value.keys() <= set(required) | set(optional),
+         "Missing, unknown or malformed record field.")
+
+
+def scoped(key, repos, kinds="#!@"):
+    r, k, _ = ref_parts(key)
+    need(r in repos and k in kinds, "Artifact is outside the configured public sources or has the wrong kind.")
+    return key
+
+
+def subject(entry):
+    """An actual issue is best; a change-only record does not manufacture an issue."""
+    return entry["issue"] if "issue" in entry else entry["change"]
+
+
+def configuration(c):
+    keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since",))
+    need(type(c["version"]) is int and c["version"] == 1 and login(c["user"]), "Invalid configuration version or user.")
+    repos = c["repositories"]
+    need(isinstance(repos, list) and all(repo(r) for r in repos) and len(set(repos)) == len(repos),
+         "Repositories must be unique, lowercase owner/name strings.")
+    if "since" in c:
+        need(day(c["since"]), "Invalid discovery start date.")
+    excludes = c["exclude"]
+    need(isinstance(excludes, list) and all(scoped(x, repos) for x in excludes)
+         and len(set(excludes)) == len(excludes), "Invalid exclusions.")
+    entries = c["entries"]
+    need(isinstance(entries, list), "Entries must be an array.")
+    seen = set()
+    for entry in entries:
+        keys(entry, ("title", "implementations"),
+             ("issue", "change", "description", "category", "featured", "verification"))
+        need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
+        key = scoped(subject(entry), repos, "#" if "issue" in entry else "!@")
+        need(key not in seen, "Duplicate defect.")
+        seen.add(key)
+        need(text_value(entry["title"]), "Invalid title.")
+        for f, limit in (("description", 1200), ("category", 80)):
+            if f in entry:
+                need(text_value(entry[f], limit), "Invalid editorial text.")
+        need(type(entry.get("featured", False)) is bool, "Featured must be boolean.")
+        impls = entry["implementations"]
+        need(isinstance(impls, list), "Implementations must be an array.")
+        used = set()
+        for link in impls:
+            keys(link, ("ref", "relation"), ("reverted_by",))
+            ident = scoped(link["ref"], repos, "!@")
+            need(ident not in used and link["relation"] in ("full", "partial", "reference"),
+                 "Duplicate or invalid implementation relationship.")
+            need(ident not in excludes or key in excludes, "Excluded implementation still used by a published record.")
+            used.add(ident)
+            if "reverted_by" in link:
+                rk = scoped(link["reverted_by"], repos, "!@")
+                need(rk not in excludes or key in excludes, "Excluded reversal used by a visible record.")
+                need(rk != ident and ref_parts(rk)[0] == ref_parts(ident)[0],
+                     "A revert must be a distinct change in the implementation repository.")
+        if "change" in entry:
+            need(key in used, "An issue-less entry must link its own implementation.")
+        if "verification" in entry:
+            need("issue" in entry, "Public issue attestation requires an issue record.")
+            v = entry["verification"]
+            keys(v, ("implementation", "issue_comment_id", "revision"))
+            need(v["implementation"] in used and type(v["issue_comment_id"]) is int and v["issue_comment_id"] > 0
+                 and isinstance(v["revision"], str) and SHA.fullmatch(v["revision"]),
+                 "Verification must identify a linked change, its revision and a public issue comment.")
+    return c
+
+
+STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", "merged-default", "merged-other", "merged-not-contained"},
+          "@": {"default", "other"}}
+
+
+def validate_state(c, s, *, allow_unpinned=False):
+    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id",))
+    uid = s.get("user_id")
+    need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
+    need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")
+    need(isinstance(s["repos"], dict) and set(s["repos"]) == set(c["repositories"]),
+         "Repository selection changed: sync before building.")
+    for meta in s["repos"].values():
+        keys(meta, ("id", "fork"), ("default_tip",))
+        if "default_tip" in meta:
+            need(isinstance(meta["default_tip"], str) and SHA.fullmatch(meta["default_tip"]), "Invalid default branch tip.")
+        need(type(meta["id"]) is int and meta["id"] > 0 and type(meta["fork"]) is bool,
+             "Invalid public repository facts.")
+    need(isinstance(s["items"], dict), "Invalid observations.")
+    for key, row in s["items"].items():
+        scoped(key, s["repos"])
+        _, kind, ident = ref_parts(key)
+        keys(row, ("own", "state", "date"), ("sha", "author_id"))
+        if not allow_unpinned or "author_id" in row:
+            aid = row.get("author_id")
+            need("author_id" in row and (aid is None or type(aid) is int and aid > 0)
+                 and row["own"] is (aid is not None and aid == uid),
+                 "Recorded account attribution does not match the author's identity.")
+        need(type(row["own"]) is bool and row["state"] in STATES[kind] and day(row["date"]), "Invalid artifact facts.")
+        need("sha" not in row or isinstance(row["sha"], str) and SHA.fullmatch(row["sha"]), "Invalid revision.")
+        need(kind != "@" or row.get("sha") == ident, "Commit identity mismatch.")
+        if not allow_unpinned and row["state"] in ("merged-default", "merged-not-contained", "default", "other"):
+            need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch comparison; run sync.")
+        need(not row["state"].startswith("merged-") or "sha" in row, "Merged change is missing its revision.")
+    need(isinstance(s["candidates"], list) and len(s["candidates"]) == len(set(s["candidates"]))
+         and all(scoped(k, s["repos"]) for k in s["candidates"]), "Invalid discovery candidates.")
+    need(isinstance(s["verified"], dict), "Invalid verification records.")
+    for k, v in s["verified"].items():
+        scoped(k, s["repos"], "#")
+        keys(v, ("implementation", "revision", "reviewer", "issue_comment_id"), ("reviewer_id",))
+        if not allow_unpinned or "reviewer_id" in v:
+            need(type(v.get("reviewer_id")) is int and v["reviewer_id"] > 0 and v["reviewer_id"] != uid,
+                 "Verification must be attributed to a distinct account identity.")
+        scoped(v["implementation"], s["repos"], "!@")
+        need(isinstance(v["revision"], str) and SHA.fullmatch(v["revision"])
+             and login(v["reviewer"])
+             and type(v["issue_comment_id"]) is int and v["issue_comment_id"] > 0, "Invalid verification record.")
+    return s
+
+
+def status(entry, state):
+    """Return the strongest attributable contribution, its attestation, and date."""
+    rows = state["items"]
+    anchor = subject(entry)
+    case = rows.get(anchor)
+    need(case is not None, "Missing refreshed subject; run sync.")
+    choices = [(0, "Reported" if "issue" in entry and case["own"] else "No attributable implementation", case["date"])]
+    okay = set()
+    for link in entry["implementations"]:
+        key, relation = link["ref"], link["relation"]
+        row = rows.get(key)
+        need(row is not None, "Missing refreshed implementation; run sync.")
+        r, kind, _ = ref_parts(key)
+        if relation == "reference" or not row["own"]:
+            continue
+        reverted = False
+        if "reverted_by" in link:
+            revert = rows.get(link["reverted_by"])
+            need(revert is not None, "Missing refreshed revert; run sync.")
+            reverted = revert["state"] in ("merged-default", "default")
+        if reverted:
+            rank, label = 1, "Reverted"
+        elif row["state"] == "closed-unmerged":
+            rank, label = 2, "Closed without merge"
+        elif row["state"] == "open":
+            rank, label = 3, "Proposed"
+        elif row["state"] == "merged-not-contained":
+            rank, label = 4, "Historical merge only"
+        elif row["state"] == "merged-other":
+            rank, label = 4, "Merged into another branch"
+        elif row["state"] == "other":
+            rank, label = 4, "Outside default branch"
+        elif state["repos"][r]["fork"]:
+            rank, label = 5, "In fork"
+        elif ref_parts(anchor)[0] != r:
+            rank, label = 5, "In another repository"
+        elif relation == "partial":
+            rank, label = 6, "Partial contribution"
+        else:
+            rank, label = 7, "Merged" if kind == "!" else "On default branch"
+            okay.add((key, row.get("sha")))
+        choices.append((rank, label, row["date"]))
+    _, label, date = max(choices, key=lambda q: (q[0], q[2], q[1]))
+    att = None
+    requested = entry.get("verification")
+    obs = state.get("verified", {}).get(anchor)
+    if requested and obs and all(obs.get(k) == v for k, v in requested.items()):
+        if (obs["implementation"], obs["revision"]) in okay and case["state"] == "closed":
+            att = obs
+    return label, att, date

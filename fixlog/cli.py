@@ -1,0 +1,136 @@
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from .github import GitHub, collect
+from .model import Problem, configuration, need, subject, validate_state
+from .render import MARK, render
+
+
+def encode(doc):
+    return (json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def pairs(items):
+    result = {}
+    for k, v in items:
+        need(k not in result, "Duplicate JSON key.")
+        result[k] = v
+    return result
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
+
+
+def write(path, content):
+    if path.exists() and path.read_bytes() == content:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        tmp = Path(temp.name)
+        try:
+            temp.write(content)
+            temp.flush()
+            os.fsync(temp.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        tmp.chmod(0o644)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def writer(root):
+    lock = root / ".fixlog.lock"
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        raise Problem("Another writer may be running. See GUIDE.md for interrupted runs.") from None
+    os.close(fd)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def run(args, api=None):
+    root = args.root
+    config_path, state_path, readme = root/"fixlog.json", root/"data"/"records.json", root/"README.md"
+    need(not any(p.is_symlink() for p in (config_path, root/"data", state_path, readme, root/".fixlog.lock")),
+         "Journal configuration, data and README must not be symbolic links.")
+    if args.command == "init":
+        root.mkdir(parents=True, exist_ok=True)
+        with writer(root):
+            need(not config_path.exists() and not state_path.exists() and not readme.exists(),
+                 "Initialize in an empty directory without an existing configuration, records or README.")
+            c = {"version": 1, "user": args.user.lower(), "repositories": [r.lower() for r in args.repo],
+                 "entries": [], "exclude": []}
+            if args.since:
+                c["since"] = args.since
+            write(config_path, encode(configuration(c)))
+        print("Created fixlog.json. Next: fixlog sync, then fixlog review.")
+        return 0
+    initial = config_path.read_bytes()
+    c = configuration(json.loads(initial, object_pairs_hook=pairs))
+    if args.command == "review":
+        state = validate_state(c, read(state_path))
+        linked = {subject(e) for e in c["entries"]} | {i["ref"] for e in c["entries"] for i in e["implementations"]}
+        missing = sorted(set(state["candidates"]) - linked - set(c["exclude"]))
+        print("\n".join(missing) if missing else "No uncurated discoveries.")
+        return 0
+    if args.command == "check":
+        state = validate_state(c, read(state_path))
+        need(readme.is_file() and readme.read_bytes() == render(c, state).encode(),
+             "README differs from the current records; run fixlog build.")
+        print("README and records agree. This was an offline check.")
+        return 0
+    with writer(root):
+        need(not readme.exists() or readme.read_text(encoding="utf-8").startswith(MARK + "\n"),
+             "Refusing to overwrite an existing, non-generated README.")
+        if args.command == "sync":
+            old = read(state_path) if state_path.exists() else None
+            if old is not None:
+                need(isinstance(old, dict) and isinstance(old.get("repos"), dict), "Unrecognized previous snapshot.")
+                old_config = dict(c, repositories=list(old["repos"]), user=old.get("user"))
+                validate_state(old_config, old, allow_unpinned=True)
+                need(old["user"] == c["user"], "Profile user changed; initialize a separate history.")
+            state = collect(api or GitHub(), c, old)
+        else:
+            state = read(state_path)
+        validate_state(c, state)
+        rendered = render(c, state).encode("utf-8")
+        need(config_path.read_bytes() == initial, "Configuration changed during processing; retry.")
+        if args.command == "sync":
+            write(state_path, encode(state))
+        write(readme, rendered)
+    print("Updated the public records and README." if args.command == "sync" else "Built README from saved observations.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="fixlog", description="An evidence-linked history of public GitHub fixes.")
+    parser.add_argument("--root", type=Path, default=Path("."), help="directory holding fixlog.json (default: current)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    init = commands.add_parser("init", help="create a new configuration in an empty directory")
+    init.add_argument("--user", required=True)
+    init.add_argument("--repo", action="append", default=[], help="public owner/name, repeatable")
+    init.add_argument("--since", help="inclusive UTC date for discovering candidates")
+    for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
+                      ("review", "list uncurated public contributions"), ("check", "validate records and generated README offline")]:
+        commands.add_parser(cmd, help=desc)
+    try:
+        return run(parser.parse_args(argv))
+    except Problem as exc:
+        print(f"fixlog: {exc}", file=sys.stderr)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        # Never print raw response fields, credentials, filesystem paths or editor text.
+        print("fixlog: missing, unreadable or malformed input; check the configuration and GitHub response.", file=sys.stderr)
+    return 2
