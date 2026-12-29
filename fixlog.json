@@ -125,7 +125,7 @@
       "tests": [
         "tests/ui/test_cost_labels_ui.py#L12-L61"
       ],
-      "title": "Public issue #19"
+      "title": "Long edge weights could disappear behind nodes"
     },
     {
       "implementations": [],
@@ -137,7 +137,12 @@
       "tests": [
         "tests/ui/test_cost_labels_ui.py#L93-L115"
       ],
-      "title": "Public issue #20"
+      "title": "Nodes and edge weights could overlap in tiny layouts"
+    },
+    {
+      "implementations": [],
+      "issue": "jguida941/dijkstra-dashboard#13",
+      "title": "Clicking Run during a layout change discarded the new trace"
     }
   ],
   "exclude": [],

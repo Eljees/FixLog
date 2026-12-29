@@ -28,9 +28,9 @@ Records with a linked default-branch change, grouped by their latest recorded da
 | 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#13](https://github.com/jguida941/dijkstra-dashboard/issues/13) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#19](https://github.com/jguida941/dijkstra-dashboard/issues/19) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#20](https://github.com/jguida941/dijkstra-dashboard/issues/20) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Clicking Run during a layout change discarded the new trace](https://github.com/jguida941/dijkstra-dashboard/issues/13) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Long edge weights could disappear behind nodes](https://github.com/jguida941/dijkstra-dashboard/issues/19) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Nodes and edge weights could overlap in tiny layouts](https://github.com/jguida941/dijkstra-dashboard/issues/20) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
 | 2026-11-30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
 
 <details>
@@ -87,7 +87,7 @@ The interface could keep displaying an old path and active timeline after it rej
 - [cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): listed by hand as a reference, not a fix; commit authored by the profile account; on the default branch.
 - Linked test for [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): [tests/ui/test\_run\_transition.py\#L31-L50](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
 
-### Public issue \#13
+### Clicking Run during a layout change discarded the new trace
 
 **Merged** · 2026-12-16 UTC · Issue closed
 
@@ -95,7 +95,7 @@ The interface could keep displaying an old path and active timeline after it rej
 - [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): the profile owner's closing comment names this change; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/13#issuecomment-7758047658). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
 
-### Public issue \#19
+### Long edge weights could disappear behind nodes
 
 **Merged** · 2026-12-16 UTC · Issue closed
 
@@ -104,7 +104,7 @@ The interface could keep displaying an old path and active timeline after it rej
 - [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/19#issuecomment-7758684456). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
 - Linked test for [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): [tests/ui/test\_cost\_labels\_ui.py\#L12-L61](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) (source only; not a test run).
 
-### Public issue \#20
+### Nodes and edge weights could overlap in tiny layouts
 
 **Merged** · 2026-12-16 UTC · Issue closed
 

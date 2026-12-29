@@ -151,6 +151,12 @@ def run(args, api=None):
             print("Suggested public links (not confirmed; replace the empty title before running):")
             for row in suggestions:
                 print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
+        untitled = [subject(e) for e in journal_entries(c, state) if "issue" in e
+                    and e["title"] == f"Public issue #{ref_parts(e['issue'])[2]}"]
+        if untitled:
+            print("Issues still using a placeholder title (fill in the empty title):")
+            for issue in sorted(untitled):
+                print(shlex.join(["fixlog", "add", issue, "--title", ""]))
         if args.all:
             excluded = set(c["exclude"])
             visible = list(journal_entries(c, state))
@@ -164,7 +170,7 @@ def run(args, api=None):
             if suggestions:
                 print()
             print("\n".join(missing) if missing else "No uncurated discoveries.")
-        elif not suggestions:
+        elif not suggestions and not untitled:
             print("No suggested public links. Use 'fixlog review --all' to see uncurated IDs.")
         return 0
     if args.command == "check":

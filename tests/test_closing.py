@@ -80,7 +80,9 @@ class Closure(unittest.TestCase):
         self.assertNotIn(b"full relationship", doc)
         self.assertNotIn(b"Do-not-export", state+doc)
         self.assertNotIn(b"A maintainer", state+doc)
-        self.assertNotIn(REPO+"#4", self.cli("review"))
+        review = self.cli("review")
+        self.assertIn("placeholder title", review)
+        self.assertNotIn("--reference", review)
         self.cli("check")
         self.cli("sync")
         self.assertEqual((state, doc), self.outputs())
@@ -117,6 +119,22 @@ class Closure(unittest.TestCase):
         self.cli("build")
         self.assertIn(f"/blob/{new}/{paths[0]}".encode(), self.outputs()[1])
         self.assertNotIn(paths[1].encode(), self.outputs()[1])
+
+    def test_title_review_includes_automatic_and_test_only_then_clears(self):
+        self.cli("sync")
+        key = REPO+"#4"
+        for has_test in (False, True):
+            if has_test:
+                self.cli("add", key, "--test", "tests/a.py")
+            cmd = next(shlex.split(line) for line in self.cli("review").splitlines() if line.startswith("fixlog add "))
+            self.assertEqual(cmd, ["fixlog", "add", key, "--title", ""])
+            self.cli(*cmd[1:], rc=2)
+        cmd[-1] = "Reviewed wording"
+        self.cli(*cmd[1:])
+        self.cli("build")
+        self.assertNotIn("placeholder title", self.cli("review"))
+        self.assertIn(b"GitHub closing event", self.outputs()[1])
+        self.assertIn(b"tests/a.py", self.outputs()[1])
 
     def test_bad_test_sources_leave_all_three_files_alone(self):
         self.cli("sync")
@@ -197,7 +215,7 @@ class Closure(unittest.TestCase):
         self.assertEqual(before, self.outputs())
         self.api.events = [self.api.event()]
         self.cli("sync")
-        self.assertIn("No suggested public links", self.cli("review"))
+        self.assertIn("placeholder title", self.cli("review"))
         self.assertIn(f"{REPO}#5", self.cli("review", "--all").splitlines())
         self.assertNotIn(f"{REPO}#4", self.cli("review", "--all").splitlines())
 
