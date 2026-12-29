@@ -1,0 +1,65 @@
+{
+  "source": "https://api.github.com/repos/jguida941/NodePad, read 2026-12-29. Texts and other fields left out.",
+  "issue": {
+    "number": 5,
+    "state": "closed",
+    "state_reason": "completed",
+    "created_at": "2026-12-03T11:05:25Z",
+    "closed_at": "2026-12-03T20:19:23Z",
+    "html_url": "https://github.com/jguida941/NodePad/issues/5",
+    "user": {
+      "login": "jguida941",
+      "id": 197367371
+    },
+    "labels": []
+  },
+  "closed": {
+    "id": 38135578144,
+    "event": "closed",
+    "commit_id": null,
+    "commit_url": null,
+    "created_at": "2026-12-03T20:19:24Z",
+    "actor": {
+      "login": "jguida941",
+      "id": 197367371
+    }
+  },
+  "cross-referenced": {
+    "event": "cross-referenced",
+    "created_at": "2026-12-03T14:55:10Z",
+    "source": {
+      "type": "issue",
+      "issue": {
+        "number": 14,
+        "html_url": "https://github.com/jguida941/NodePad/pull/14",
+        "repository": {
+          "id": 1334763320
+        },
+        "pull_request": {
+          "html_url": "https://github.com/jguida941/NodePad/pull/14"
+        }
+      }
+    }
+  },
+  "pull": {
+    "number": 14,
+    "state": "closed",
+    "merged": true,
+    "merged_at": "2026-12-03T20:19:21Z",
+    "merge_commit_sha": "9ea93038b628bb724fc39faf729eb74e33776b3f",
+    "created_at": "2026-12-03T14:55:09Z",
+    "closed_at": "2026-12-03T20:19:22Z",
+    "html_url": "https://github.com/jguida941/NodePad/pull/14",
+    "user": {
+      "login": "jguida941",
+      "id": 197367371
+    },
+    "base": {
+      "ref": "main",
+      "repo": {
+        "id": 1334763320,
+        "full_name": "jguida941/NodePad"
+      }
+    }
+  }
+}

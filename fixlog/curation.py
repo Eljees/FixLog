@@ -64,16 +64,21 @@ def edit(original, args, state=None):
     if args.test:
         paths = {test_path(value) for value in args.test}
         visible = next(e for e in journal_entries(result, state) if subject(e) == key)
-        changes = list(qualifying_changes(visible, state))
-        need(len(changes) == 1, "Attach tests only when the saved facts identify one credited fix; sync and review the changes.")
-        change, row = changes[0]
-        binding = {"change": change, "revision": row["sha"]}
+        credited = {ref: row["sha"] for ref, row in qualifying_changes(visible, state)}
+        named = [ref for ref in credited if len(credited) == 1 or ref in requested]
+        need(len(named) == 1, "Name the one credited change this test belongs to in the same command, "
+                              "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
+        change = named[0]
+        binding = {"change": change, "revision": credited[change]}
+        saved = entry.get("test_source", binding)
+        need(saved == binding or credited.get(saved["change"]) != saved["revision"],
+             f"This record already links tests for {saved['change']}; it can hold tests for one change.")
         if "regression_tests" in entry:
             legacy = list(test_sources({"implementations": entry["implementations"],
                                         "regression_tests": entry["regression_tests"]}))
             keep = [old for old, (ref, sha, path) in zip(entry["regression_tests"], legacy)
-                    if (ref, sha) != (change, row["sha"]) and path not in paths]
-            paths.update(path for ref, sha, path in legacy if (ref, sha) == (change, row["sha"]))
+                    if (ref, sha) != (change, credited[change]) and path not in paths]
+            paths.update(path for ref, sha, path in legacy if (ref, sha) == (change, credited[change]))
             del entry["regression_tests"]
             if keep:
                 entry["regression_tests"] = keep

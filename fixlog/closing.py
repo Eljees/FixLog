@@ -3,7 +3,7 @@
 from collections import defaultdict
 import re
 
-from .model import Problem, REPO, SHA, bug_labels, need, ref_parts, subject, url
+from .model import Problem, REPO, SHA, bug_labels, decides, need, ref_parts, subject, url
 
 HINT = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
@@ -12,7 +12,8 @@ HINT = re.compile(
     re.IGNORECASE,
 )
 
-
+# One sync judges at most this many links that it hasn't recorded before.
+NEW_LINKS = 200
 NUMBER = r"[1-9][0-9]*"
 REFS = re.compile(rf"(?im)^refs?\s+(#{NUMBER}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{NUMBER})*)(?=[.;\s]|$)")
 PARTIAL_LINK = re.compile(
@@ -88,10 +89,15 @@ def issue_timeline(api, issue, utc_moment):
     return finalists[0], [at for at, _ in events.values() if at != latest], evidence
 
 
+def same_closing(at, closed_at):
+    """GitHub stamps an issue and its closing event separately, often a second apart."""
+    return abs((at - closed_at).total_seconds()) <= 5
+
+
 def exact_close(repo, close, closed_at):
     at, event = close
     sha = event.get("commit_id")
-    if (at == closed_at and isinstance(sha, str) and SHA.fullmatch(sha)
+    if (same_closing(at, closed_at) and isinstance(sha, str) and SHA.fullmatch(sha)
             and str(event.get("commit_url")).lower() == f"https://api.github.com/repos/{repo}/commits/{sha}"):
         return sha
     return None
@@ -175,7 +181,9 @@ def maintainer_receipts(issue, ref, row, pull, events, reports):
 def discover_links(api, config, state, previous, hints, references, observe, issues, pulls, utc_moment):
     """Share the issue read; exact GitHub closure wins over a maintainer report."""
     exclude = set(config["exclude"])
-    manual = {subject(e) for e in config["entries"] if e["implementations"]}
+    manual = {subject(e) for e in config["entries"] if decides(e)}
+    # What the user said about one change stands for that change only.
+    judged = {(subject(e), link["ref"]) for e in config["entries"] for link in e["implementations"]}
     allowed = bug_labels(config)
     # Earlier credit is a reason to reobserve, not permission to keep it.
     old = previous.get("auto", {})
@@ -187,9 +195,10 @@ def discover_links(api, config, state, previous, hints, references, observe, iss
     for source, exact in ((references, False), (hints, True)):
         for ref, targets in source.items():
             for issue in targets:
-                if issue not in exclude and ref not in exclude and issue not in manual:
+                if issue not in exclude and ref not in exclude and issue not in manual and (issue, ref) not in judged:
                     by_issue[issue][ref] = exact
-    need(sum(map(len, by_issue.values())) <= 200,
+    recorded = {(issue, row["ref"]) for issue, row in old.items()}
+    need(sum((issue, ref) not in recorded for issue, refs in by_issue.items() for ref in refs) <= NEW_LINKS,
          "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.")
 
     def observe_change(issue, ref):

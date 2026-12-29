@@ -14,7 +14,7 @@ from fixlog.closing import hinted_issues
 from fixlog.github import GitHub
 from fixlog.model import Problem
 from tests import test_cli as fixture
-from tests.test_cli import API, DATE, REPO, SHA
+from tests.test_cli import API, DATE, REPO, SHA, pr
 
 
 class TimelineAPI(API):
@@ -136,11 +136,44 @@ class Closure(unittest.TestCase):
         self.assertIn(b"GitHub closing event", self.outputs()[1])
         self.assertIn(b"tests/a.py", self.outputs()[1])
 
+    def test_ordinary_file_names_with_brackets_spaces_or_signs_can_be_linked(self):
+        self.cli("sync")
+        for path, link in (("app/[id]/page.test.tsx#L3-L9", "app/%5Bid%5D/page.test.tsx#L3-L9"),
+                           ("tests/my test (1).py", "tests/my%20test%20%281%29.py"),
+                           ("src/@types/a+b.test.ts", "src/%40types/a%2Bb.test.ts"),
+                           ("tests/prüfung.py", "tests/pr%C3%BCfung.py")):
+            with self.subTest(path=path):
+                self.cli("add", REPO+"#4", "--test", path)
+                self.cli("build")
+                self.assertIn(f"](https://github.com/{REPO}/blob/{SHA}/{link})".encode(), self.outputs()[1])
+                self.cli("check")
+
+    def test_a_test_goes_to_the_named_change_when_two_are_credited(self):
+        self.api.pulls[11] = pr(11)
+        key, link = REPO+"#4", f"](https://github.com/{REPO}/blob/{SHA}/"
+        self.cli("add", key, "--title", "Fixed in two parts", "--full", REPO+"!9", "--full", REPO+"!11")
+        self.cli("sync")
+        config = self.root/"fixlog.json"
+        before = config.read_bytes()
+        self.assertIn("--full owner/repo!7 --test PATH", self.cli("add", key, "--test", "tests/a.py", rc=2))
+        self.assertEqual(config.read_bytes(), before)
+        self.cli("add", key, "--full", REPO+"!11", "--test", "tests/a.py")
+        self.cli("add", key, "--full", REPO+"!11", "--test", "tests/b.py")
+        entry = json.loads(config.read_bytes())["entries"][0]
+        self.assertEqual((entry["tests"], entry["test_source"]["change"]), (["tests/a.py", "tests/b.py"], REPO+"!11"))
+        self.cli("build")
+        self.assertEqual(self.outputs()[1].decode().count(link), 4)
+        # A test for the other change must not quietly replace the ones that are linked and current.
+        before = config.read_bytes()
+        self.assertIn(f"already links tests for {REPO}!11", self.cli("add", key, "--full", REPO+"!9", "--test", "tests/c.py", rc=2))
+        self.assertEqual(config.read_bytes(), before)
+
     def test_bad_test_sources_leave_all_three_files_alone(self):
         self.cli("sync")
         config = self.root/"fixlog.json"
         before = (config.read_bytes(), self.outputs())
-        for bad in ("../escape.py", "/outside.py", "https://host/path", "ok.py#L20-L10", "x.py#L0", "x.py#L1-L1000001"):
+        for bad in ("../escape.py", "/outside.py", "https://host/path", "ok.py#L20-L10", "x.py#L0", "x.py#L1-L1000001",
+                    "a/../b.py", "a//b.py", "a/", "a\\b.py", "a%2fb.py", "a.py?raw=1", "a\nb.py", " a.py"):
             with self.subTest(path=bad):
                 self.cli("add", REPO+"#4", "--test", bad, rc=2)
                 self.assertEqual((config.read_bytes(), self.outputs()), before)
@@ -161,6 +194,40 @@ class Closure(unittest.TestCase):
         self.assertIn("Added: "+u, self.cli("sync"))
         self.cli("exclude", REPO+"#4")
         self.assertIn("No longer counted: "+u, self.cli("sync"))
+
+    def test_an_unrelated_new_issue_gives_the_daily_refresh_nothing_to_commit(self):
+        with patch("fixlog.cli.utc_today", return_value="2026-02-02"):
+            self.cli("sync", "--changes-only")
+        before = self.outputs()
+        self.api.issues[7] = fixture.issue(7, state="open")
+        with patch("fixlog.cli.utc_today", return_value="2026-02-03"):
+            self.assertEqual(self.cli("sync", "--changes-only"), "")
+            self.assertEqual(self.outputs(), before)
+        # The list is saved with the first check of a month, with a real change, and by a sync at the keyboard.
+        with patch("fixlog.cli.utc_today", return_value="2026-03-01"):
+            self.cli("sync", "--changes-only")
+        self.assertIn(REPO+"#7", json.loads(self.outputs()[0])["candidates"])
+        self.api.issues[8] = fixture.issue(8, state="open")
+        self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
+        with patch("fixlog.cli.utc_today", return_value="2026-03-02"):
+            self.cli("sync", "--changes-only")
+        self.assertIn(REPO+"#8", json.loads(self.outputs()[0])["candidates"])
+        self.api.issues[9] = fixture.issue(9, state="open")
+        with patch("fixlog.cli.utc_today", return_value="2026-03-03"):
+            self.cli("sync")
+        self.assertIn(REPO+"#9", json.loads(self.outputs()[0])["candidates"])
+
+    def test_recorded_fixes_do_not_use_up_the_limit_on_new_links(self):
+        with patch("fixlog.closing.NEW_LINKS", 0):
+            self.assertIn("narrow 'since'", self.cli("sync", rc=2))
+        self.cli("sync")
+        before = self.outputs()
+        with patch("fixlog.closing.NEW_LINKS", 0):
+            self.cli("sync")
+            self.assertEqual(self.outputs(), before)
+            self.api.pulls[10] = dict(pr(10), body="Fixes #4")
+            self.assertIn("narrow 'since'", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), before)
 
     def test_old_snapshot_establishes_membership_once_without_fabricating_a_delta(self):
         self.cli("sync")
@@ -242,6 +309,33 @@ class Closure(unittest.TestCase):
         self.assertIn(b"A chosen title", doc)
         self.assertNotIn(b"GitHub closed the issue with this change", doc)
 
+    def test_a_reference_adds_evidence_and_never_removes_the_count(self):
+        self.api.pulls[11] = pr(11)
+        self.cli("sync")
+        issue = REPO+"#4"
+        self.cli("add", issue, "--title", "Real bug", "--reference", REPO+"!11")
+        self.cli("sync")
+        self.cli("add", issue, "--test", "tests/a.py")
+        for command in ("build", "sync"):
+            self.cli(command)
+            state, doc = self.outputs()
+            self.assertEqual(json.loads(state)["counted"], [issue])
+            self.assertEqual(json.loads(state)["auto"][issue]["ref"], REPO+"!9")
+            self.assertIn(b"GitHub closed the issue with this change", doc)
+            self.assertIn(b"listed by hand as a reference, not a fix", doc)
+            self.assertIn(f"/blob/{SHA}/tests/a.py".encode(), doc)
+        # The user's word on the counted change itself still wins.
+        self.cli("add", issue, "--reference", REPO+"!9")
+        for command in ("build", "sync"):
+            self.cli(command)
+            self.assertNotIn(b"GitHub closed the issue with this change", self.outputs()[1])
+        self.assertEqual(json.loads(self.outputs()[0])["counted"], [])
+
+    def test_review_says_that_a_reference_is_not_counted(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.cli("sync")
+        self.assertIn("use --full", self.cli("review").splitlines()[0])
+
     def test_ineligible_or_ambiguous_closed_issues_stay_out_of_automatic_counts(self):
         original_issue = deepcopy(self.api.issues[4])
         original_events = deepcopy(self.api.events)
@@ -263,6 +357,19 @@ class Closure(unittest.TestCase):
                 self.cli("sync")
                 self.assertNotIn("auto", json.loads(self.outputs()[0]))
                 self.assertIn("Suggested public links", self.cli("review"))
+
+    def test_the_two_closing_times_may_be_seconds_but_not_minutes_apart(self):
+        for when, counted in (("2026-01-01T12:00:01Z", 1), ("2026-01-01T11:59:59Z", 1), ("2026-01-01T12:00:05Z", 1),
+                              ("2026-01-01T12:00:06Z", 0), ("2026-01-01T12:05:00Z", 0)):
+            with self.subTest(when=when):
+                self.api.events = [self.api.event(when=when)]
+                self.cli("sync")
+                self.assertEqual(len(json.loads(self.outputs()[0])["counted"]), counted)
+        # A close, a reopening and another close within the allowance: only the last one can count.
+        self.api.events = [self.api.event(), self.api.event(89, None, "2026-01-01T12:00:01Z", "reopened"),
+                           self.api.event(90, None, "2026-01-01T12:00:02Z")]
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["counted"], [])
 
     def test_other_author_does_not_inherit_credit_from_closing_actor(self):
         prefetch = dict(self.api.pulls[9], pull_request={})

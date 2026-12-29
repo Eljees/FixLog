@@ -2,6 +2,7 @@
 
 import datetime as dt
 import re
+import urllib.parse
 
 
 class Problem(ValueError):
@@ -18,7 +19,6 @@ REPO = LOGIN + r"/[a-z0-9_.-]{1,100}"
 REF = re.compile(rf"({REPO})([#!@])([1-9][0-9]*|[0-9a-f]{{40}})\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 NAT = re.compile(r"[1-9][0-9]*\Z")
-SOURCE_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\Z")
 
 
 def login(s):
@@ -62,7 +62,8 @@ def keys(value, required, optional=()):
 
 def scoped(key, repos, kinds="#!@"):
     r, k, _ = ref_parts(key)
-    need(r in repos and k in kinds, "Artifact is outside the configured public sources or has the wrong kind.")
+    need(k in kinds, f"{key} is the wrong kind of link here.")
+    need(r in repos, f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
     return key
 
 
@@ -71,11 +72,16 @@ def subject(entry):
     return entry["issue"] if "issue" in entry else entry["change"]
 
 
+def decides(entry):
+    """A full or partial link settles an entry by hand; a reference is only extra evidence."""
+    return any(link["relation"] != "reference" for link in entry["implementations"])
+
+
 def test_path(value):
     need(isinstance(value, str), "Use a repository-relative test path.")
     path, mark, fragment = value.partition("#")
-    need(len(path) <= 240 and SOURCE_PATH.fullmatch(path)
-         and not {".", ".."}.intersection(path.split("/")),
+    need(text_value(path) and not re.search(r"[\\:?%]", path)
+         and not {"", ".", ".."}.intersection(path.split("/")),
          "Use a repository-relative test path, not a URL or path traversal.")
     if mark:
         m = re.fullmatch(r"L([1-9][0-9]{0,6})(?:-L([1-9][0-9]{0,6}))?", fragment)
@@ -120,7 +126,8 @@ def checked_tests(entry, state):
     for key, sha, path in test_sources(entry):
         if (key, sha) in current:
             repo, _, _ = ref_parts(key)
-            active.append((key, path, f"https://github.com/{repo}/blob/{sha}/{path}"))
+            file, mark, lines = path.partition("#")
+            active.append((key, path, f"https://github.com/{repo}/blob/{sha}/{urllib.parse.quote(file)}{mark}{lines}"))
         else:
             stale.append(path)
     return sorted(active), sorted(stale)
@@ -154,8 +161,9 @@ def journal_entries(config, state):
         if key in excluded:
             continue
         observed = automatic.pop(key, None)
-        if observed and not entry["implementations"]:
-            yield {**observed, **entry, "implementations": observed["implementations"]}
+        named = {link["ref"] for link in entry["implementations"]}
+        if observed and not decides(entry) and observed["implementations"][0]["ref"] not in named:
+            yield {**observed, **entry, "implementations": observed["implementations"] + entry["implementations"]}
         else:
             yield entry
     yield from automatic.values()
