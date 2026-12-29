@@ -1,5 +1,6 @@
 """GitHub REST reader. Only typed facts from explicitly public repositories survive."""
 
+from collections import defaultdict
 import contextlib
 import http.client
 import json
@@ -9,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .closing import closing_commit_sha, discover_links, hinted_issues, issue_timeline, referenced_issues
+from .closing import closing_commit_sha, discover_links, hinted_issues, issue_timeline, mentioned_issues
 from .model import (MissingArtifact, Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, url,
                     utc_day, utc_moment, wildcard_owner)
 
@@ -143,9 +144,8 @@ def found_repository(artifact_url, source):
     return repository
 
 
-def search(api, source, user, kind, since, uid=None, closing_mentions=None, other_mentions=None):
-    """The user's issues, pull requests or commits in a source, noting which issues their texts name."""
-    uid = profile_id(api, user) if uid is None else uid
+def search(api, source, user, uid, kind, since):
+    """The user's issues, pull requests or commits in a source, each with its text or commit message."""
     searches_commits = kind == "@"
     extra_terms = "" if searches_commits else (" is:pr" if kind == "!" else " is:issue")
     date_term = {"@": "author-date", "#": "created", "!": "updated"}[kind]
@@ -153,7 +153,7 @@ def search(api, source, user, kind, since, uid=None, closing_mentions=None, othe
         extra_terms += f" {date_term}:>={since}"
     items_by_url = complete_search(api, "commits" if searches_commits else "issues",
                                    f"{search_scope(source)} author:{user}{extra_terms}", date_term)
-    found_refs = set()
+    text_by_ref = {}
     for artifact_url, item in items_by_url.items():
         repository = found_repository(artifact_url, source)
         if searches_commits:
@@ -170,32 +170,24 @@ def search(api, source, user, kind, since, uid=None, closing_mentions=None, othe
         ref = repository + kind + sha_or_number
         need(artifact_url == url(ref) and author_id(item) == uid,
              "Search returned a different artifact or author; retry.")
-        found_refs.add(ref)
-        if closing_mentions is not None and kind in "!@":
-            commit = item.get("commit")
-            text = item.get("body") if kind == "!" else commit.get("message") if isinstance(commit, dict) else None
-            found_issues = hinted_issues(repository, text)
-            if found_issues:
-                closing_mentions.setdefault(ref, set()).update(found_issues)
-            if other_mentions is not None and kind == "!":
-                other_issues = referenced_issues(repository, text) - found_issues
-                if other_issues:
-                    other_mentions.setdefault(ref, set()).update(other_issues)
-    return found_refs
+        commit = item.get("commit")
+        text_by_ref[ref] = item.get("body") if not searches_commits else (
+            commit.get("message") if isinstance(commit, dict) else None)
+    return text_by_ref
 
 
-def commits_that_closed_bugs(api, source, uid, allowed_bug_labels, since, closing_mentions):
-    """The user's commits that GitHub names as closing a bug in a source, noting the issue each one closed.
+def commits_that_closed_bugs(api, source, uid, allowed_bug_labels, since):
+    """The user's commits that GitHub names as closing a bug in a source, as pairs of the issue and the commit.
 
     An owner's repositories can hold more commits than a search returns, so this starts from the closed bugs.
     """
     if not allowed_bug_labels:
-        return set()
+        return []
     labels = ",".join(f'"{label}"' for label in sorted(allowed_bug_labels))
     closed_since = f" closed:>={since}" if since else ""
     closed_bugs = complete_search(
         api, "issues", f"{search_scope(source)} is:issue is:closed reason:completed label:{labels}{closed_since}", "created")
-    found_refs = set()
+    issues_and_commits = []
     for artifact_url, item in sorted(closed_bugs.items()):
         repository = found_repository(artifact_url, source)
         issue = f"{repository}#{item.get('number')}"
@@ -209,10 +201,8 @@ def commits_that_closed_bugs(api, source, uid, allowed_bug_labels, since, closin
         except MissingArtifact:
             continue  # Moved, deleted or made private since GitHub built its search index.
         if author_id(commit) == uid and issue in hinted_issues(repository, commit["commit"].get("message")):
-            change = f"{repository}@{closing_sha}"
-            closing_mentions.setdefault(change, set()).add(issue)
-            found_refs.add(change)
-    return found_refs
+            issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
+    return issues_and_commits
 
 
 def tip_of(api, r, info):
@@ -236,51 +226,55 @@ def on_default(api, r, info, sha, tips):
     return included
 
 
-def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=False):
-    r, kind, ident = ref_parts(key)
-    col = {"#": "issues", "!": "pulls", "@": "commits"}[kind]
-    obj, _ = api.get(f"/repos/{r}/{col}/{ident}")
-    if optional and kind == "#" and isinstance(obj, dict) and "pull_request" in obj:
-        return None  # Issue and PR numbers share a namespace.
-    need(isinstance(obj, dict) and str(obj.get("html_url")).lower() == url(key), "Wrong or missing artifact.")
-    need(("author" if kind == "@" else "user") in obj, "Missing artifact author field.")
-    numeric_id = author_id(obj)
-    identity = {"own": numeric_id == uid, "author_id": numeric_id}
+def read_artifact(api, ref, uid, repository_facts, tips, optional=False):
+    """What GitHub says now about one issue, pull request or commit.
+
+    Returns the facts that a snapshot saves, and the details that only this sync needs to judge a link.
+    With optional, a number that belongs to a pull request instead of an issue gives (None, None).
+    """
+    repository, kind, number_or_sha = ref_parts(ref)
+    endpoint = {"#": "issues", "!": "pulls", "@": "commits"}[kind]
+    answer, _ = api.get(f"/repos/{repository}/{endpoint}/{number_or_sha}")
+    if optional and kind == "#" and isinstance(answer, dict) and "pull_request" in answer:
+        return None, None  # Issue and PR numbers share a namespace.
+    need(isinstance(answer, dict) and str(answer.get("html_url")).lower() == url(ref), "Wrong or missing artifact.")
+    need(("author" if kind == "@" else "user") in answer, "Missing artifact author field.")
+    author = author_id(answer)
+    author_facts = {"own": author == uid, "author_id": author}
     if kind == "#":
-        state = obj.get("state")
-        need(obj.get("number") == int(ident) and "pull_request" not in obj and state in ("open", "closed"),
+        state = answer.get("state")
+        need(answer.get("number") == int(number_or_sha) and "pull_request" not in answer and state in ("open", "closed"),
              "Wrong issue identity or state.")
-        if state == "open" and obj.get("state_reason") == "reopened":
+        if state == "open" and answer.get("state_reason") == "reopened":
             state = "reopened"
-        if issues is not None:
-            issues[key] = {"reason": obj.get("state_reason"), "closed_at": obj.get("closed_at"),
-                           "labels": {label["name"].casefold() for label in obj["labels"]}}
-        return {**identity, "state": state, "date": utc_day(obj["closed_at"] if state == "closed" else obj["created_at"])}
-    if kind == "!":
-        base = obj["base"]
-        need(obj.get("number") == int(ident) and base["repo"]["id"] == info["id"]
-             and base["repo"]["full_name"].lower() == r and isinstance(base.get("ref"), str)
-             and obj["state"] in ("open", "closed") and type(obj.get("merged")) is bool
-             and obj["merged"] == bool(obj["merged_at"]), "Pull request integration facts are incomplete.")
-        if obj["merged"]:
-            need(obj["state"] == "closed" and isinstance(obj["merge_commit_sha"], str)
-                 and SHA.fullmatch(obj["merge_commit_sha"]), "Merged PR lacks a valid revision.")
-            placement = "merged-other"
-            if base["ref"] == info["default_branch"]:
-                placement = ("merged-default" if on_default(api, r, info, obj["merge_commit_sha"], tips)
-                             else "merged-not-contained")
-            merged = utc_moment(obj["merged_at"])
-            if pulls is not None:
-                prose = obj.get("body")
-                pulls[key] = {"merged_at": merged, "branch": base["ref"],
-                              "body": prose if isinstance(prose, str) else ""}
-            return {**identity, "state": placement, "date": merged.date().isoformat(), "sha": obj["merge_commit_sha"]}
-        return {**identity, "state": "open" if obj["state"] == "open" else "closed-unmerged",
-                "date": utc_day(obj["created_at"] if obj["state"] == "open" else obj["closed_at"])}
-    need(obj.get("sha") == ident, "Commit identity mismatch.")
-    included = on_default(api, r, info, ident, tips)
-    return {**identity, "state": "default" if included else "other", "date": utc_day(obj["commit"]["committer"]["date"]),
-            "sha": ident}
+        details = {"reason": answer.get("state_reason"), "closed_at": answer.get("closed_at"),
+                   "labels": {label["name"].casefold() for label in answer["labels"]}}
+        date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
+        return {**author_facts, "state": state, "date": date}, details
+    if kind == "@":
+        need(answer.get("sha") == number_or_sha, "Commit identity mismatch.")
+        included = on_default(api, repository, repository_facts, number_or_sha, tips)
+        return {**author_facts, "state": "default" if included else "other",
+                "date": utc_day(answer["commit"]["committer"]["date"]), "sha": number_or_sha}, {}
+    base = answer["base"]
+    need(answer.get("number") == int(number_or_sha) and base["repo"]["id"] == repository_facts["id"]
+         and base["repo"]["full_name"].lower() == repository and isinstance(base.get("ref"), str)
+         and answer["state"] in ("open", "closed") and type(answer.get("merged")) is bool
+         and answer["merged"] == bool(answer["merged_at"]), "Pull request integration facts are incomplete.")
+    if not answer["merged"]:
+        still_open = answer["state"] == "open"
+        return {**author_facts, "state": "open" if still_open else "closed-unmerged",
+                "date": utc_day(answer["created_at"] if still_open else answer["closed_at"])}, {}
+    merge_sha = answer["merge_commit_sha"]
+    need(answer["state"] == "closed" and isinstance(merge_sha, str) and SHA.fullmatch(merge_sha),
+         "Merged PR lacks a valid revision.")
+    state = "merged-other"
+    if base["ref"] == repository_facts["default_branch"]:
+        included = on_default(api, repository, repository_facts, merge_sha, tips)
+        state = "merged-default" if included else "merged-not-contained"
+    merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
+    return ({**author_facts, "state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
+            {"merged_at": merged_at, "branch": base["ref"], "body": body if isinstance(body, str) else ""})
 
 
 def named_repository_facts(api, repository):
@@ -312,24 +306,32 @@ def collect(api, config, previous=None):
     named_repositories |= {ref_parts(ref)[0] for ref in refs_in_entries}
     metadata = {repository: named_repository_facts(api, repository) for repository in sorted(named_repositories)}
     found_refs = set()
-    closing_mentions, other_mentions = {}, {}
+    mentions = defaultdict(dict)  # For each issue, the changes that name it and whether they say that they close it.
     for source in sorted(sources):
         for kind in "#!" if wildcard_owner(source) else "#!@":
-            found_refs.update(search(api, source, user, kind, config.get("since"), uid, closing_mentions, other_mentions))
+            for ref, text in search(api, source, user, uid, kind, config.get("since")).items():
+                found_refs.add(ref)
+                for issue, says_it_closes in mentioned_issues(ref, text).items():
+                    mentions[issue][ref] = says_it_closes
         if wildcard_owner(source):
-            found_refs.update(commits_that_closed_bugs(
-                api, source, uid, bug_labels(config), config.get("since"), closing_mentions))
+            for issue, commit in commits_that_closed_bugs(api, source, uid, bug_labels(config), config.get("since")):
+                found_refs.add(commit)
+                mentions[issue][commit] = True
+    # Earlier credit is a reason to look again, not permission to keep it.
+    previous_credits = previous.get("auto", {})
+    for issue, credit in previous_credits.items():
+        if "comment_id" in credit:
+            mentions[issue].setdefault(credit["ref"], False)
+        else:
+            mentions[issue][credit["ref"]] = True
     # Of an owner's repositories, read only those with a link to check. Forks and private ones can't earn credit.
-    linked_repositories = {ref_parts(ref)[0] for ref in [*closing_mentions, *other_mentions, *previous.get("auto", {})]}
+    linked_repositories = {ref_parts(issue)[0] for issue in mentions}
     for repository in sorted(linked_repositories - named_repositories):
         if is_tracked(repository, sources):
             with contextlib.suppress(MissingArtifact):
                 repository_facts = public_repo(api, repository)
                 if not repository_facts["fork"]:
                     metadata[repository] = repository_facts
-    for mentions in (closing_mentions, other_mentions):
-        for ref in [ref for ref in mentions if ref_parts(ref)[0] not in metadata]:
-            del mentions[ref]
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
     earlier_repositories = previous.get("repos", {})
     for repository, repository_facts in metadata.items():
@@ -340,24 +342,28 @@ def collect(api, config, previous=None):
     if previous.get("user_id") == uid:
         found_refs.update(previous.get("candidates", []))
     next_state["candidates"] = sorted(ref for ref in found_refs - excluded if ref_parts(ref)[0] in metadata)
-    tips, observed, issues, pulls = {}, {}, {}, {}
+    tips, observed = {}, {}
 
     def observe(ref, *, optional=False):
         if ref not in observed:
-            facts = artifact(api, ref, uid, metadata[ref_parts(ref)[0]], tips, issues=issues, pulls=pulls, optional=optional)
+            facts, details = read_artifact(api, ref, uid, metadata[ref_parts(ref)[0]], tips, optional)
             saved_facts = previous.get("items", {}).get(ref, {})
             if facts and facts["state"] == "open" and "#" in ref and saved_facts.get("state") in ("closed", "reopened"):
                 facts["state"] = "reopened"
-            observed[ref] = facts
+            observed[ref] = facts, details
         return observed[ref]
 
     for ref in sorted(refs_in_entries):
-        next_state["items"][ref] = observe(ref)
-    next_state["auto"], next_state["suggestions"] = {}, []
-    discover_links(api, config, next_state, previous, closing_mentions, other_mentions, observe, issues, pulls)
-    for key in ("auto", "suggestions"):
-        if not next_state[key]:
-            del next_state[key]
+        next_state["items"][ref], _ = observe(ref)
+    readable_mentions = {issue: changes for issue, changes in mentions.items() if ref_parts(issue)[0] in metadata}
+    credits, suggestions = discover_links(api, config, metadata, uid, previous_credits, readable_mentions, observe)
+    for issue, credit in credits.items():
+        for ref in (issue, credit["ref"]):
+            next_state["items"][ref], _ = observe(ref)
+    if credits:
+        next_state["auto"] = credits
+    if suggestions:
+        next_state["suggestions"] = suggestions
     for repository, first_facts in metadata.items():
         current_facts = public_repo(api, repository)
         if repository in tips:

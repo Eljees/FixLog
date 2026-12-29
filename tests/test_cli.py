@@ -291,7 +291,7 @@ class Run(unittest.TestCase):
         a, b = issue(4), issue(5)
         self.api.responses["#", 1] = page([a]), True
         self.api.responses["#", 2] = page([b, a]), False
-        self.assertEqual(search(self.api, REPO, "octo", "#", None), {REPO+"#4", REPO+"#5"})
+        self.assertEqual(set(search(self.api, REPO, "octo", 7, "#", None)), {REPO+"#4", REPO+"#5"})
         self.cli("sync")
         before = self.outputs()
         self.api.responses["#", 1] = page([b, a]), True
@@ -302,7 +302,7 @@ class Run(unittest.TestCase):
             self.api.responses["#", 1] = page([a]), True
             self.api.responses["#", 2] = replacement
             with self.assertRaises(Problem):
-                search(self.api, REPO, "octo", "#", None)
+                search(self.api, REPO, "octo", 7, "#", None)
             self.cli("sync", rc=2)
             self.assertEqual(self.outputs(), before)
 
