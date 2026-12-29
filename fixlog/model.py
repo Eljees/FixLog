@@ -220,7 +220,7 @@ def configuration(c):
     need(isinstance(repos, list) and all(repo(r) or wildcard_owner(r) for r in repos) and len(set(repos)) == len(repos),
          "Repositories must be unique, lowercase owner/name strings, or owner/* for all public ones of an owner.")
     if "since" in c:
-        need(day(c["since"]), "Invalid discovery start date.")
+        need(day(c["since"]), 'The "since" date must look like 2026-01-31.')
     excludes = c["exclude"]
     need(isinstance(excludes, list) and all(scoped(x, repos) for x in excludes)
          and len(set(excludes)) == len(excludes), "Invalid exclusions.")

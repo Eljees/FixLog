@@ -37,10 +37,10 @@ class Recorded(unittest.TestCase):
         fake = MaintainerAPI()
         events = {event["event"]: event for event in fake.events}
         crossed = dict(events["cross-referenced"], created_at=events["closed"]["created_at"])
-        for name, answer in (("issue", fake.issues[4]), ("pull", fake.pulls[9]),
+        for name, fake_answer in (("issue", fake.issues[4]), ("pull", fake.pulls[9]),
                              ("closed", events["closed"]), ("cross-referenced", crossed)):
             with self.subTest(name):
-                self.assert_same_shape(RECORDED[name], answer, name)
+                self.assert_same_shape(RECORDED[name], fake_answer, name)
 
     def test_a_used_up_anonymous_limit_does_not_stop_a_refresh_that_has_a_token(self):
         # GitHub's runners share their addresses. One runner of twelve had none of its 60 anonymous requests left.
@@ -49,7 +49,7 @@ class Recorded(unittest.TestCase):
         for name, value in used_up_limit["headers"].items():
             headers[name] = value
 
-        def answer(request, timeout):
+        def answer_like_github(request, timeout):
             if not request.has_header("Authorization"):
                 raise HTTPError(request.full_url, used_up_limit["status"], "rate limit exceeded", headers, None)
             fields = {"login": "octo", "id": 7, "type": "User"} if "/users/" in request.full_url else fixture.API().repo
@@ -57,7 +57,7 @@ class Recorded(unittest.TestCase):
             response.headers = Message()
             return response
 
-        with patch.object(api._client, "open", side_effect=answer):
+        with patch.object(api._client, "open", side_effect=answer_like_github):
             with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN="token"):
                 self.assertEqual((profile_id(api, "octo"), public_repo(api, REPO)["id"]), (7, 23))
             with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN=""), self.assertRaises(Problem) as stopped:

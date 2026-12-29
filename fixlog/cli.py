@@ -35,16 +35,16 @@ def bytes_or_none(path):
         return None
 
 
-def parse_journal_file(content):
+def parse_fixlog_json(content):
     """What fixlog.json says, or None without the file. Settings can be missing from it, so they aren't checked yet."""
     if content is None:
         return None
     try:
-        journal_file = json.loads(content, object_pairs_hook=pairs)
+        fixlog_json = json.loads(content, object_pairs_hook=pairs)
     except json.JSONDecodeError as exc:
         raise Problem(f"fixlog.json isn't valid JSON: line {exc.lineno}, column {exc.colno}: {exc.msg}.") from None
-    need(isinstance(journal_file, dict), "fixlog.json must hold one JSON object.")
-    return journal_file
+    need(isinstance(fixlog_json, dict), "fixlog.json must hold one JSON object.")
+    return fixlog_json
 
 
 def write(path, content):
@@ -138,17 +138,17 @@ def run(args, api=None):
     if args.command == "today":
         when = args.date if args.date is not None else utc_today()
         need(day(when), "Use YYYY-MM-DD for a valid UTC date.")
-    journal_bytes, records_bytes = bytes_or_none(config_path), bytes_or_none(state_path)
-    journal_file = parse_journal_file(journal_bytes)
+    fixlog_json_bytes, records_bytes = bytes_or_none(config_path), bytes_or_none(state_path)
+    fixlog_json = parse_fixlog_json(fixlog_json_bytes)
     records = None if records_bytes is None else json.loads(records_bytes, object_pairs_hook=pairs)
-    c, workflow = settings_in_force(root, journal_file, records)
+    c, workflow_record = settings_in_force(root, fixlog_json, records)
 
     def saved_snapshot():
         need(records is not None, "No records yet; run fixlog sync first.")
         return validate_state(c, records)
 
     def need_unchanged_files():
-        need((bytes_or_none(config_path), bytes_or_none(state_path)) == (journal_bytes, records_bytes),
+        need((bytes_or_none(config_path), bytes_or_none(state_path)) == (fixlog_json_bytes, records_bytes),
              "fixlog.json or the records changed during processing; retry.")
 
     if args.command == "today":
@@ -162,7 +162,7 @@ def run(args, api=None):
             if updated != c:
                 # A setting that only the workflow file holds stays out of fixlog.json.
                 write(config_path, encode({name: value for name, value in updated.items()
-                                           if name in ("version", "entries", "exclude") or name in (journal_file or {})}))
+                                           if name in ("version", "entries", "exclude") or name in (fixlog_json or {})}))
         print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal." if updated != c
               else "No curation change.")
         return 0
@@ -204,7 +204,7 @@ def run(args, api=None):
         return 0
     if args.command == "check":
         state = saved_snapshot()
-        need(readme.is_file() and readme.read_bytes() == render(c, state, journal_file is not None).encode(),
+        need(readme.is_file() and readme.read_bytes() == render(c, state, fixlog_json is not None).encode(),
              "README differs from the current records; run fixlog build.")
         print("README and records agree. This was an offline check.")
         return 0
@@ -221,8 +221,8 @@ def run(args, api=None):
             state["counted"] = sorted(subject(e) for e in journal_entries(c, state)
                                       if next(qualifying_changes(e, state), None) is not None)
             state["checked"] = utc_today()
-            if workflow:
-                state["workflow"] = workflow
+            if workflow_record:
+                state["workflow"] = workflow_record
             validate_state(c, state)
             if (records is not None and records.get("checked", "")[:7] == state["checked"][:7]
                     and snapshot_facts_to_compare(records, not args.changes_only)
@@ -230,7 +230,7 @@ def run(args, api=None):
                 state = records
         else:
             state = saved_snapshot()
-        rendered = render(c, state, journal_file is not None).encode("utf-8")
+        rendered = render(c, state, fixlog_json is not None).encode("utf-8")
         need_unchanged_files()
         if args.command == "sync" and state is not records:
             write(state_path, encode(state))

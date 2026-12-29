@@ -26,7 +26,7 @@ def subject_order(key):
     return repo, kind, int(number) if kind != "@" else number
 
 
-def render(config, state, has_journal_file=True):
+def render(config, state, has_fixlog_json=True):
     """The README. A log without fixlog.json has its settings in the workflow file, so the README links that one."""
     rows = []
     for entry in journal_entries(config, state):
@@ -44,7 +44,7 @@ def render(config, state, has_journal_file=True):
     project_word = "project" if projects == 1 else "projects"
     lead = f"{profile} has **{count} recorded {fix_word}** across {projects} public {project_word}."
     checked = f"{state['checked']} (UTC)" if "checked" in state else "no date saved yet"
-    settings_link = "[Records](fixlog.json)" if has_journal_file else f"[Settings]({state['workflow']['path']})"
+    settings_link = "[Records](fixlog.json)" if has_fixlog_json else f"[Settings]({state['workflow']['path']})"
     out = [MARK, "", "# FixLog", "",
            lead + " The table links problems, changes and tests where available. "
                   "FixLog checks the change's GitHub record, not that the bug is gone.", "",

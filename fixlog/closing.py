@@ -289,7 +289,6 @@ def discover_links(api, config, state, previous, closing_mentions, other_mention
                         new_credit = {"ref": ref, "revision": observe(ref)["sha"],
                                       "event_id": latest_close[1]["id"], "comment_id": min(matching_comment_ids)}
 
-
         if new_credit is None:
             state["suggestions"].extend(suggested_links)
         else:

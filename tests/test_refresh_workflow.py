@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from fixlog.workflow_settings import SETTING_READERS
+from fixlog.workflow_settings import SETTING_PARSERS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/sync.yml"
@@ -116,8 +116,8 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
     def test_the_callable_workflow_hands_over_the_settings_that_fixlog_reads(self):
         workflow = CALLABLE_WORKFLOW.read_text()
         inputs = workflow[workflow.index("    inputs:\n"):workflow.index("\npermissions:")]
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), list(SETTING_READERS))
-        self.assertEqual(inputs.count("description:"), len(SETTING_READERS))
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), list(SETTING_PARSERS))
+        self.assertEqual(inputs.count("description:"), len(SETTING_PARSERS))
         self.assertNotIn("required: true", inputs)
         self.assertIn("settings: ${{ toJSON(inputs) }}", workflow)
         self.assertIn("FIXLOG_WORKFLOW_INPUTS: ${{ inputs.settings }}", (ROOT / "action.yml").read_text())
@@ -127,9 +127,9 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                       CALLABLE_WORKFLOW.read_text())
 
     def test_refresh_push_paths_cover_source_but_not_generated_outputs(self):
-        block = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", WORKFLOW.read_text())
-        self.assertIsNotNone(block)
-        paths = [item.strip("'\"") for item in re.findall(r"(?m)^      - ([^\n]+)", block[1])]
+        paths_list = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", WORKFLOW.read_text())
+        self.assertIsNotNone(paths_list)
+        paths = [item.strip("'\"") for item in re.findall(r"(?m)^      - ([^\n]+)", paths_list[1])]
         self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml", "publish.sh"])
 
     def test_current_noop_does_not_create_a_commit(self):
@@ -233,15 +233,15 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertIn("Add actions/checkout before FixLog", result.stderr)
 
     def test_a_push_without_write_access_names_the_permission(self):
-        # Both answers were recorded on GitHub's runner: a read-only token, and a checkout without stored credentials.
-        for answer in ("remote: Permission to octo/log.git denied to github-actions[bot].\n"
+        # Both errors were recorded on GitHub's runner: a read-only token, and a checkout without stored credentials.
+        for push_error in ("remote: Permission to octo/log.git denied to github-actions[bot].\n"
                        "fatal: unable to access 'https://github.com/octo/log/': The requested URL returned error: 403",
                        "fatal: could not read Username for 'https://github.com': No such device or address"):
-            with self.subTest(answer=answer):
+            with self.subTest(push_error=push_error):
                 self.generate()
-                result = self.final(PATH=self.path_with_git_push(f"echo {shlex.quote(answer)} >&2; exit 128"))
+                result = self.final(PATH=self.path_with_git_push(f"echo {shlex.quote(push_error)} >&2; exit 128"))
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(answer, result.stderr)
+                self.assertIn(push_error, result.stderr)
                 self.assertIn("contents: write", result.stderr)
                 self.assertNotIn("branch advanced", result.stderr)
                 self.assertEqual(self.remote_head(), self.original)

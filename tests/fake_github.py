@@ -76,10 +76,10 @@ class FakeGitHub:
         url_parts = urlsplit(path)
         if url_parts.path in ("/search/issues", "/search/commits"):
             query = {name: values[0] for name, values in parse_qs(url_parts.query).items()}
-            answer, has_next_page = self.search_page(url_parts.path.rsplit("/", 1)[1], query)
+            response_body, has_next_page = self.search_page(url_parts.path.rsplit("/", 1)[1], query)
         else:
-            answer, has_next_page = self.read_one(url_parts.path), False
-        return json.loads(json.dumps(answer)), has_next_page
+            response_body, has_next_page = self.read_one(url_parts.path), False
+        return json.loads(json.dumps(response_body)), has_next_page
 
     def read_one(self, path):
         collection, *names = path.strip("/").split("/")

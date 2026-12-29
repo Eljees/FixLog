@@ -5,7 +5,7 @@ inputs:
     description: "true commits and pushes changed files to the default branch. The default, false, leaves them in the workspace."
     default: "false"
   settings:
-    description: "Settings as one JSON object with the names that fixlog.json uses. The FixLog workflow passes its values here."
+    description: "Filled in by the FixLog workflow with its values. In your own workflow, leave it out and use fixlog.json."
     default: ""
 outputs:
   summary:

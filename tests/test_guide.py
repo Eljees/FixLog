@@ -10,16 +10,16 @@ from fixlog.model import configuration
 GUIDE = (Path(__file__).resolve().parents[1] / "GUIDE.md").read_text(encoding="utf-8")
 
 
-def block(language):
+def code_block(language):
     return textwrap.dedent(re.search(rf"(?ms)^ *```{language}\n(.*?)^ *```$", GUIDE)[1])
 
 
 class Guide(unittest.TestCase):
     def test_the_settings_file_is_accepted(self):
-        self.assertEqual(configuration(json.loads(block("json")))["user"], "your-login")
+        self.assertEqual(configuration(json.loads(code_block("json")))["user"], "your-login")
 
     def test_the_workflow_is_short_and_lets_the_action_do_the_work(self):
-        workflow = block("yaml")
+        workflow = code_block("yaml")
         self.assertLessEqual(len(workflow.splitlines()), 22)
         self.assertIn("contents: write", workflow)
         self.assertIn("if: github.ref_name == github.event.repository.default_branch", workflow)

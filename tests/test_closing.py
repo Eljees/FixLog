@@ -36,7 +36,7 @@ class TimelineAPI(API):
         query = urlsplit(path)
         args = parse_qs(query.query)
         if query.path == f"/repos/{REPO}/issues/4/timeline":
-            self.calls.append((path))
+            self.calls.append(path)
             if int(args["page"][0]) == 1:
                 return deepcopy(self.events), self.timeline_next
             raise Problem("Timeline was interrupted.")
