@@ -1,0 +1,180 @@
+"""One value, OWNER/*, stands for all public repositories of an owner."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import unquote_plus
+
+from fixlog.model import Problem, configuration
+from tests import test_cli as fixture
+from tests.fake_github import FakeGitHub
+
+
+class OwnerRepositories(unittest.TestCase):
+    save = fixture.Run.save
+    cli = fixture.Run.cli
+    outputs = fixture.Run.outputs
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.github = FakeGitHub()
+        for login in ("octo", "friend"):
+            self.github.add_account(login)
+        for name in ("octo/compass", "octo/lamp", "octo/unrelated"):
+            self.github.add_repository(name)
+        self.github.add_issue("octo/compass", 4, by="friend")
+        self.closing_sha = self.github.add_commit("octo/compass", "octo", "Fixes #4")
+        self.github.add_issue("octo/lamp", 5, by="octo")
+        self.github.merge_pull("octo/lamp", 6, by="octo", body="Fixes #5")
+        github_patch = patch("fixlog.cli.GitHub", return_value=self.github)
+        github_patch.start()
+        self.addCleanup(github_patch.stop)
+        self.track("octo/*")
+
+    def track(self, *repositories, **settings):
+        self.config = {"version": 1, "user": "octo", "repositories": list(repositories), "entries": [], "exclude": [],
+                       **settings}
+        self.save()
+
+    def records(self):
+        return json.loads(self.outputs()[0])
+
+    def credited_changes(self):
+        return {issue: credit["ref"] for issue, credit in self.records().get("auto", {}).items()}
+
+    def test_it_counts_the_fixes_that_naming_each_repository_counts(self):
+        self.cli("sync")
+        self.cli("check")
+        credited, readme = self.credited_changes(), self.outputs()[1]
+        self.assertEqual(credited, {"octo/compass#4": f"octo/compass@{self.closing_sha}", "octo/lamp#5": "octo/lamp!6"})
+        self.track("octo/compass", "octo/lamp", "octo/unrelated")
+        self.cli("sync")
+        self.assertEqual((self.credited_changes(), self.outputs()[1]), (credited, readme))
+
+    def test_it_reads_and_saves_only_the_repositories_with_a_link_to_check(self):
+        self.cli("sync")
+        self.assertEqual(sorted(self.records()["repos"]), ["octo/compass", "octo/lamp"])
+        self.assertNotIn("/repos/octo/unrelated", self.github.requested_paths)
+
+    def test_more_commits_do_not_need_more_searches(self):
+        for number in range(1200):
+            self.github.add_commit("octo/unrelated", "octo", f"Ordinary work {number}")
+        self.cli("sync")
+        searches = [unquote_plus(path) for path in self.github.requested_paths if path.startswith("/search/")]
+        self.assertEqual(len(searches), 3)
+        self.assertTrue(all("user:octo is:public" in path for path in searches), searches)
+        self.assertEqual(len(self.credited_changes()), 2)
+
+    def test_a_repository_that_turns_private_leaves_the_journal(self):
+        for token_reads_private in (False, True):
+            with self.subTest(token_reads_private=token_reads_private):
+                self.github.set_public("octo/compass", True)
+                self.cli("sync")
+                self.github.set_public("octo/compass", False)
+                self.github.token_reads_private = token_reads_private
+                self.assertIn("No longer counted: https://github.com/octo/compass/issues/4", self.cli("sync"))
+                self.assertNotIn(b"compass", b"".join(self.outputs()))
+                self.assertEqual(list(self.credited_changes()), ["octo/lamp#5"])
+
+    def test_a_repository_that_turns_private_stops_the_sync_while_an_entry_names_it(self):
+        self.cli("sync")
+        self.cli("add", "octo/compass#4", "--title", "The needle pointed south")
+        self.cli("sync")
+        before = self.outputs()
+        self.github.set_public("octo/compass", False)
+        self.assertIn("octo/compass isn't public under this name any more", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), before)
+
+    def test_a_fork_is_left_out(self):
+        self.github.repositories["octo/lamp"]["fork"] = True
+        self.cli("sync")
+        self.assertEqual(list(self.credited_changes()), ["octo/compass#4"])
+
+    def test_someone_elses_commit_is_not_credited(self):
+        self.github.add_issue("octo/compass", 7, by="octo")
+        self.github.add_commit("octo/compass", "friend", "Fixes #7")
+        self.cli("sync")
+        self.assertNotIn("octo/compass#7", self.credited_changes())
+
+    def test_a_closing_commit_that_is_gone_does_not_stop_the_sync(self):
+        self.github.add_issue("octo/compass", 7, by="octo")
+        lost_sha = self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        del self.github.commits["octo/compass", lost_sha]
+        self.cli("sync")
+        self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
+
+    def test_a_closed_issue_without_a_bug_label_is_not_counted(self):
+        self.github.add_issue("octo/compass", 7, by="octo", labels=("question",))
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.cli("sync")
+        self.assertNotIn("octo/compass#7", self.credited_changes())
+        self.track("octo/*", bug_labels=["bug", "question"])
+        self.cli("sync")
+        self.assertIn("octo/compass#7", self.credited_changes())
+        self.track("octo/*", bug_labels=[])
+        self.cli("sync")
+        self.assertEqual(self.credited_changes(), {})
+
+    def test_a_counted_fix_stays_when_since_moves_past_it(self):
+        self.track("octo/*", since="2026-01-05")
+        self.cli("sync")
+        credited = self.credited_changes()
+        self.assertEqual(len(credited), 2)
+        self.track("octo/*", since="2026-02-01")
+        self.cli("sync")
+        self.assertEqual(self.credited_changes(), credited)
+
+    def test_an_entry_can_name_any_public_repository_of_the_owner(self):
+        self.github.add_issue("octo/unrelated", 8, by="octo")
+        sha = self.github.add_commit("octo/unrelated", "octo", "Work without a link")
+        self.cli("add", "octo/unrelated#8", "--title", "The lid did not close", "--full", f"octo/unrelated@{sha}")
+        self.assertIn("isn't in \"repositories\"", self.cli("add", "friend/tool#1", "--title", "Elsewhere", rc=2))
+        self.cli("sync")
+        self.assertIn(b"The lid did not close", self.outputs()[1])
+        self.cli("check")
+
+    def test_too_many_closed_bugs_stop_the_sync_and_keep_the_journal(self):
+        self.cli("sync")
+        before = self.outputs()
+        for number in range(100, 1100):
+            self.github.add_issue("octo/unrelated", number, by="friend")
+            self.github.close_issue("octo/unrelated", number, by="friend", at="2025-06-01T12:00:00Z")
+        self.assertIn("narrow 'since'", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), before)
+        self.track("octo/*", since="2026-01-01")
+        self.cli("sync")
+        self.assertEqual(len(self.credited_changes()), 2)
+
+    def test_a_result_from_another_owner_is_refused(self):
+        self.github.add_repository("friend/tool")
+        self.github.add_issue("friend/tool", 3, by="octo")
+        self.github.add_commit("friend/tool", "octo", "Fixes #3")
+        real_fits = self.github.fits
+        with patch.object(self.github, "fits", lambda name, artifact, term, value:
+                          term == "user" or real_fits(name, artifact, term, value)):
+            self.assertIn("a repository that wasn't asked for", self.cli("sync", rc=2))
+
+    def test_the_selection_is_checked_before_building(self):
+        self.cli("sync")
+        for repositories in (["octo/lamp"], ["friend/*"], ["octo/*", "friend/tool"]):
+            with self.subTest(repositories=repositories):
+                self.track(*repositories)
+                self.assertIn("Repository selection changed", self.cli("check", rc=2))
+
+    def test_the_star_stands_only_for_all_repositories_of_one_owner(self):
+        for source in ("*", "*/*", "octo/", "octo/*x", "octo/comp*", "Octo/*", "octo/**"):
+            with self.subTest(source=source), self.assertRaises(Problem):
+                configuration({**self.config, "repositories": [source]})
+
+    def test_init_accepts_it(self):
+        folder = self.root/"new"
+        self.cli("--root", str(folder), "init", "--user", "octo", "--repo", "Octo/*")
+        self.assertEqual(json.loads((folder/"fixlog.json").read_text())["repositories"], ["octo/*"])
+
+
+if __name__ == "__main__":
+    unittest.main()

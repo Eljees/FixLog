@@ -1,0 +1,135 @@
+"""A small GitHub in memory. It answers the REST paths FixLog reads and applies the terms of a search."""
+
+import hashlib
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+
+from fixlog.closing import MissingArtifact
+
+RESULTS_PER_PAGE = 100
+SEARCH_RESULT_CAP = 1000
+
+
+class FakeGitHub:
+    """Accounts own repositories, which hold issues, pull requests and commits. requested_paths keeps every read."""
+
+    def __init__(self):
+        self.accounts, self.repositories, self.issues, self.pulls, self.commits = {}, {}, {}, {}, {}
+        self.requested_paths = []
+        self.last_id = 100
+        self.token_reads_private = False
+
+    def new_id(self):
+        self.last_id += 1
+        return self.last_id
+
+    # What a test puts on this GitHub.
+
+    def add_account(self, login, account_type="User"):
+        self.accounts[login] = {"login": login, "id": self.new_id(), "type": account_type}
+
+    def add_repository(self, name, *, fork=False, public=True):
+        self.repositories[name] = {"id": self.new_id(), "full_name": name, "fork": fork, "default_branch": "main"}
+        self.set_public(name, public)
+        self.add_commit(name, name.split("/")[0], "First commit", at="2020-01-01T00:00:00Z")
+
+    def set_public(self, name, public):
+        self.repositories[name].update(private=not public, visibility="public" if public else "private")
+
+    def add_issue(self, repository, number, *, by, labels=("bug",), at="2026-01-01T12:00:00Z"):
+        self.issues[repository, number] = {
+            "number": number, "html_url": f"https://github.com/{repository}/issues/{number}", "user": self.accounts[by],
+            "state": "open", "state_reason": None, "labels": [{"name": label} for label in labels],
+            "created_at": at, "closed_at": None, "timeline": []}
+
+    def add_commit(self, repository, by, message, *, at="2026-01-10T12:00:00Z"):
+        """Push a commit to the default branch. As on GitHub, "Fixes #4" in its message closes issue 4."""
+        sha = hashlib.sha1(f"{repository} {by} {message} {at} {len(self.commits)}".encode()).hexdigest()
+        self.commits[repository, sha] = {
+            "sha": sha, "html_url": f"https://github.com/{repository}/commit/{sha}", "author": self.accounts[by],
+            "commit": {"message": message, "author": {"date": at}, "committer": {"date": at}},
+            "repository": {"full_name": repository}}
+        for number in re.findall(r"\bFixes #(\d+)", message):
+            self.close_issue(repository, int(number), by=by, at=at, commit_sha=sha)
+        return sha
+
+    def merge_pull(self, repository, number, *, by, body, at="2026-01-10T12:00:00Z"):
+        """Merge a pull request with a commit that names the same issues."""
+        self.pulls[repository, number] = {
+            "number": number, "html_url": f"https://github.com/{repository}/pull/{number}", "user": self.accounts[by],
+            "state": "closed", "merged": True, "merged_at": at, "closed_at": at, "created_at": at, "updated_at": at,
+            "merge_commit_sha": self.add_commit(repository, by, body, at=at), "body": body, "pull_request": {},
+            "base": {"ref": "main", "repo": self.repositories[repository]}}
+
+    def close_issue(self, repository, number, *, by, at, commit_sha=None):
+        issue = self.issues[repository, number]
+        issue.update(state="closed", state_reason="completed", closed_at=at)
+        issue["timeline"].append({
+            "event": "closed", "id": self.new_id(), "created_at": at, "actor": self.accounts[by], "commit_id": commit_sha,
+            "commit_url": commit_sha and f"https://api.github.com/repos/{repository}/commits/{commit_sha}"})
+
+    # What FixLog reads.
+
+    def get(self, path):
+        self.requested_paths.append(path)
+        url_parts = urlsplit(path)
+        if url_parts.path in ("/search/issues", "/search/commits"):
+            query = {name: values[0] for name, values in parse_qs(url_parts.query).items()}
+            answer, has_next_page = self.search_page(url_parts.path.rsplit("/", 1)[1], query)
+        else:
+            answer, has_next_page = self.read_one(url_parts.path), False
+        return json.loads(json.dumps(answer)), has_next_page
+
+    def read_one(self, path):
+        collection, *names = path.strip("/").split("/")
+        if collection == "users" and names[0] in self.accounts:
+            return self.accounts[names[0]]
+        repository_name, below_repository = "/".join(names[:2]), names[2:]
+        repository = self.repositories.get(repository_name)
+        if collection != "repos" or repository is None or repository["private"] and not self.token_reads_private:
+            raise MissingArtifact(f"GitHub returned HTTP 404 for {repository_name}.")
+        if not below_repository:
+            return repository
+        artifact_type, ident = below_repository[:2]
+        if artifact_type == "commits":
+            newest_sha = [sha for name, sha in self.commits if name == repository_name][-1]
+            if ident != "main" and (repository_name, ident) not in self.commits:
+                raise MissingArtifact(f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}.")
+            return self.commits[repository_name, newest_sha if ident == "main" else ident]
+        if artifact_type == "compare":
+            sha = ident.split("...")[0]
+            return {"status": "ahead", "base_commit": {"sha": sha}, "merge_base_commit": {"sha": sha}}
+        artifacts = {"issues": self.issues, "pulls": self.pulls}[artifact_type]
+        if (repository_name, int(ident)) not in artifacts:
+            raise MissingArtifact(f"GitHub returned HTTP 404 for {repository_name}/{artifact_type}/{ident}.")
+        artifact = artifacts[repository_name, int(ident)]
+        return artifact["timeline"] if below_repository[2:] == ["timeline"] else artifact
+
+    def search_page(self, endpoint, query):
+        terms = re.findall(r'(\S+?):((?:"[^"]*",?)+|\S+)', query["q"])
+        artifacts = self.commits if endpoint == "commits" else {**self.issues, **self.pulls}
+        matches = [artifact for (repository_name, _), artifact in artifacts.items()
+                   if all(self.fits(repository_name, artifact, name, value) for name, value in terms)]
+        end = min(int(query["page"]) * RESULTS_PER_PAGE, SEARCH_RESULT_CAP)
+        return ({"total_count": len(matches), "incomplete_results": False,
+                 "items": matches[int(query["page"]) * RESULTS_PER_PAGE - RESULTS_PER_PAGE:end]},
+                end < min(len(matches), SEARCH_RESULT_CAP))
+
+    def fits(self, repository_name, artifact, term, value):
+        repository = self.repositories[repository_name]
+        if term == "repo":
+            return not repository["private"] and repository_name == value
+        if term == "user":
+            return not repository["private"] and not repository["fork"] and repository_name.split("/")[0] == value
+        if term == "author":
+            return (artifact.get("author") or artifact.get("user"))["login"] == value
+        if term == "is":
+            return {"public": not repository["private"], "issue": "timeline" in artifact, "pr": "pull_request" in artifact,
+                    "closed": artifact.get("state") == "closed"}[value]
+        if term == "reason":
+            return artifact["state_reason"] == value
+        if term == "label":
+            return any(f'"{label["name"].lower()}"' in value.lower().split(",") for label in artifact["labels"])
+        date = artifact["commit"]["author"]["date"] if term == "author-date" else artifact[f"{term}_at"]
+        return date is not None and date[:10] >= value.removeprefix(">=")

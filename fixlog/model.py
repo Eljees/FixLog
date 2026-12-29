@@ -60,10 +60,21 @@ def keys(value, required, optional=()):
          "Missing, unknown or malformed record field.")
 
 
+def wildcard_owner(source):
+    """The owner's login if a "repositories" value is OWNER/*, which means all their public repositories."""
+    owner = source.removesuffix("/*") if isinstance(source, str) and source.endswith("/*") else None
+    return owner if login(owner) else None
+
+
+def is_tracked(repository, sources):
+    """Whether the "repositories" values name this repository or cover all repositories of its owner."""
+    return repository in sources or repository.split("/")[0] + "/*" in sources
+
+
 def scoped(key, repos, kinds="#!@"):
     r, k, _ = ref_parts(key)
     need(k in kinds, f"{key} is the wrong kind of link here.")
-    need(r in repos, f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
+    need(is_tracked(r, repos), f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
     return key
 
 
@@ -191,8 +202,8 @@ def configuration(c):
     need(type(c["version"]) is int and c["version"] == 1, 'The configuration needs "version": 1.')
     need(login(c["user"]), 'The "user" must be a GitHub login in lowercase, without the @.')
     repos = c["repositories"]
-    need(isinstance(repos, list) and all(repo(r) for r in repos) and len(set(repos)) == len(repos),
-         "Repositories must be unique, lowercase owner/name strings.")
+    need(isinstance(repos, list) and all(repo(r) or wildcard_owner(r) for r in repos) and len(set(repos)) == len(repos),
+         "Repositories must be unique, lowercase owner/name strings, or owner/* for all public ones of an owner.")
     if "since" in c:
         need(day(c["since"]), "Invalid discovery start date.")
     excludes = c["exclude"]
@@ -248,7 +259,8 @@ def validate_state(c, s, *, allow_unpinned=False):
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
     need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")
-    need(isinstance(s["repos"], dict) and set(s["repos"]) == set(c["repositories"]),
+    need(isinstance(s["repos"], dict) and all(is_tracked(r, c["repositories"]) for r in s["repos"])
+         and all(source in s["repos"] or wildcard_owner(source) for source in c["repositories"]),
          "Repository selection changed: sync before building.")
     for meta in s["repos"].values():
         keys(meta, ("id", "fork"), ("default_tip",))
