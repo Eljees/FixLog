@@ -71,6 +71,10 @@ class LocalRefresh:
         (self.job / "data/records.json").write_text('{"changed": true}\n')
         (self.job / "README.md").write_text("Refreshed view\n")
 
+    def stage_unrelated_file(self):
+        (self.job / "unrelated.txt").write_text("Staged by an earlier step of the caller's workflow\n")
+        self.git("add", "unrelated.txt", cwd=self.job)
+
     def path_with_git_push(self, command):
         """Return a PATH on which `git push` runs this command first."""
         wrapper = self.root / "commands"
@@ -149,6 +153,41 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertEqual(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD",
                                   cwd=self.job).splitlines(), ["README.md", "data/records.json"])
         self.assertFalse(self.git("ls-files", "--", "unrelated", cwd=self.job))
+
+    def assert_only_generated_files_published(self):
+        self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
+        self.assertEqual(self.git("diff", "--name-only", self.original, "HEAD", cwd=self.job).splitlines(),
+                         ["README.md", "data/records.json"])
+        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_without_a_refresh(self):
+        self.stage_unrelated_file()
+        self.assert_ok(self.early())
+        result = self.final()
+        self.assert_ok(result)
+        self.assertIn("No generated changes to publish", result.stdout)
+        self.assertEqual(self.remote_head(), self.original)
+        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_with_a_refresh(self):
+        self.stage_unrelated_file()
+        self.assert_ok(self.early())
+        self.generate()
+        self.assert_ok(self.final())
+        self.assert_only_generated_files_published()
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_with_the_first_refresh(self):
+        self.git("rm", "README.md", "data/records.json", cwd=self.writer)
+        self.git("commit", "-m", "A log before its first refresh", cwd=self.writer)
+        self.git("push", cwd=self.writer)
+        self.git("pull", cwd=self.job)
+        self.original = self.remote_head()
+        self.stage_unrelated_file()
+        self.assert_ok(self.early())
+        (self.job / "data").mkdir(exist_ok=True)
+        self.generate()
+        self.assert_ok(self.final())
+        self.assert_only_generated_files_published()
 
     def test_refresh_commit_keeps_the_successful_sync_summary(self):
         self.assert_ok(self.early())

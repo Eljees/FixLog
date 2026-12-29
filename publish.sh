@@ -37,14 +37,15 @@ if [[ "$remote_ref" != "$default_branch_ref" || "$remote_sha" != "$checkout_sha"
 fi
 [[ "${1:-}" == commit ]] || exit 0
 
-git add -- README.md data/records.json
-if git diff --cached --quiet; then
+generated_files=(README.md data/records.json)
+git add -- "${generated_files[@]}"
+if git diff --cached --quiet -- "${generated_files[@]}"; then
   echo "No generated changes to publish."
   exit 0
 fi
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git commit -m "Refresh public fix history" -m "${FIXLOG_SUMMARY:-}"
+git commit -m "Refresh public fix history" -m "${FIXLOG_SUMMARY:-}" -- "${generated_files[@]}"
 if ! push_output=$(git push origin "HEAD:$default_branch_ref" 2>&1); then
   printf '%s\n' "$push_output" >&2
   case "$push_output" in
