@@ -47,13 +47,13 @@ class API:
         self.repo_end = None
         self.uid = 7
 
-    def get(self, path, *, public_probe=False):
-        self.calls.append((path, public_probe))
+    def get(self, path):
+        self.calls.append(path)
         if path == "/users/octo":
             return {"login": "octo", "id": self.uid, "type": "User"}, False
         base = "/repos/" + REPO
         if path == base:
-            n = self.calls.count((path, public_probe))
+            n = self.calls.count(path)
             return deepcopy((self.repo_end if n > 1 else None) or self.repo), False
         if path.startswith("/search/"):
             q = parse_qs(urlsplit(path).query)
@@ -132,7 +132,6 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.assertEqual(result, self.outputs())
         self.assertEqual(authored, (self.root/"fixlog.json").read_bytes())
-        self.assertTrue(all(anon for path, anon in self.api.calls if path == "/repos/"+REPO))
 
     def test_no_issue_only_attribution(self):
         self.api.pulls[9] = pr(9, "someone-else")
@@ -180,8 +179,8 @@ class Run(unittest.TestCase):
         self.assertNotIn("#999", doc)
         self.assertNotIn("unconfigured", doc)
         self.assertNotIn("#6", doc)
-        self.assertIn((f"/repos/{REPO}/issues/999", False), self.api.calls)
-        self.assertFalse(any("octo/unconfigured" in path for path, _ in self.api.calls))
+        self.assertIn(f"/repos/{REPO}/issues/999", self.api.calls)
+        self.assertFalse(any("octo/unconfigured" in path for path in self.api.calls))
 
     def test_opt_out(self):
         self.config["exclude"] = [REPO+"#4", REPO+"#5"]
@@ -206,14 +205,23 @@ class Run(unittest.TestCase):
         self.cli("sync", rc=2)
         self.assertEqual(before, self.outputs())
 
+    def test_a_repository_that_github_does_not_call_public_is_refused_even_if_it_can_be_read(self):
+        public = dict(self.api.repo)
+        for answer in ({"private": True, "visibility": "private"}, {"private": True, "visibility": "internal"},
+                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}):
+            with self.subTest(answer=answer):
+                self.api.repo = {**public, **answer}
+                self.assertIn("visibility could not be confirmed", self.cli("sync", rc=2))
+                self.assertFalse((self.root/"README.md").exists() or (self.root/"data").exists())
+
     def test_a_repository_that_left_public_view_is_named_with_the_way_out(self):
         self.cli("sync")
         original = self.outputs()
         real, status = self.api.get, 404
-        def get(path, *, public_probe=False):
+        def get(path):
             if path == f"/repos/{REPO}":
                 raise MissingArtifact(f"GitHub returned HTTP {status} for {REPO}.")
-            return real(path, public_probe=public_probe)
+            return real(path)
         with patch.object(self.api, "get", side_effect=get):
             for status in (301, 404):
                 error = self.cli("sync", rc=2)
@@ -297,7 +305,7 @@ class Run(unittest.TestCase):
             self.api.tip = tip
             self.assertIn("the saved observations did not change", self.sync_on(when))
             self.assertEqual(self.outputs(), original)
-            self.assertIn((f"/repos/{REPO}/compare/{SHA}...{tip}?per_page=1", False), self.api.calls)
+            self.assertIn(f"/repos/{REPO}/compare/{SHA}...{tip}?per_page=1", self.api.calls)
         self.sync_on("2027-01-01")
         refreshed = self.outputs()
         saved = json.loads(refreshed[0])

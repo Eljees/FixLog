@@ -45,10 +45,10 @@ class MaintainerAPI(TimelineAPI):
                 "created_at": CLOCK+"08Z", "updated_at": CLOCK+"08Z", "issue_url": API_REPO+"/issues/4",
                 "html_url": f"{BASE}/issues/4#issuecomment-{key}", "body": prose+"\n\nDO-NOT-EXPORT: observed sample."}
 
-    def get(self, path, *, public_probe=False):
+    def get(self, path):
         if path == f"/repos/{REPO}/commits/primary":
             path = f"/repos/{REPO}/commits/main"
-        return super().get(path, public_probe=public_probe)
+        return super().get(path)
 
 
 class MaintainerLinks(unittest.TestCase):
@@ -99,8 +99,8 @@ class MaintainerLinks(unittest.TestCase):
                 self.assertNotIn(b"| Bug | Fix |", readme)
                 self.assertIn("maintainer-linked", self.cli("today", "--date", CLOCK[:10]))
                 self.cli("check")
-        self.assertEqual(self.api.calls.count((ISSUE_PATH+"/timeline?per_page=100&page=1", False)), 2)
-        self.assertEqual(self.api.calls.count((f"/repos/{REPO}/pulls/9", False)), 2)
+        self.assertEqual(self.api.calls.count(ISSUE_PATH+"/timeline?per_page=100&page=1"), 2)
+        self.assertEqual(self.api.calls.count(f"/repos/{REPO}/pulls/9"), 2)
 
     def test_a_reference_beside_the_owners_report_keeps_the_count(self):
         self.api.pulls[11] = dict(self.api.pulls[9], number=11, html_url=BASE+"/pull/11")

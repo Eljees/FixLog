@@ -61,5 +61,14 @@
         "full_name": "jguida941/NodePad"
       }
     }
+  },
+  "anonymous limit": {
+    "status": 403,
+    "headers": {
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-used": "60",
+      "x-ratelimit-resource": "core"
+    }
   }
 }

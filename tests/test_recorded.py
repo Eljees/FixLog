@@ -1,9 +1,15 @@
 """Compare the fake GitHub in these tests with answers that GitHub really gave (recorded.json)."""
 
+from email.message import Message
+import io
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
+from fixlog.github import GitHub, profile_id, public_repo
+from fixlog.model import Problem
 from tests import test_closing as fixture
 from tests.test_cli import REPO
 from tests.test_maintainer_link import MaintainerAPI
@@ -34,6 +40,29 @@ class Recorded(unittest.TestCase):
                              ("closed", events["closed"]), ("cross-referenced", crossed)):
             with self.subTest(name):
                 self.assert_same_shape(RECORDED[name], answer, name)
+
+    def test_a_used_up_anonymous_limit_does_not_stop_a_refresh_that_has_a_token(self):
+        # GitHub's runners share their addresses. One runner of twelve had none of its 60 anonymous requests left.
+        api, limit = GitHub(), RECORDED["anonymous limit"]
+        headers = Message()
+        for name, value in limit["headers"].items():
+            headers[name] = value
+
+        def answer(request, timeout):
+            if not request.has_header("Authorization"):
+                raise HTTPError(request.full_url, limit["status"], "rate limit exceeded", headers, None)
+            found = {"login": "octo", "id": 7, "type": "User"} if "/users/" in request.full_url else fixture.API().repo
+            response = io.BytesIO(json.dumps(found).encode())
+            response.headers = Message()
+            return response
+
+        with patch.object(api._client, "open", side_effect=answer):
+            with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN="token"):
+                self.assertEqual((profile_id(api, "octo"), public_repo(api, REPO)["id"]), (7, 23))
+            with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN=""), self.assertRaises(Problem) as stopped:
+                public_repo(api, REPO)
+        self.assertIn("request limit is used up", str(stopped.exception))
+        self.assertIn("FIXLOG_GITHUB_TOKEN", str(stopped.exception))
 
     def test_a_commit_closing_counts_with_the_two_times_github_recorded(self):
         # GitHub stamped this issue at 20:19:23 and its closing event at 20:19:24.

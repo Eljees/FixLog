@@ -56,13 +56,13 @@ class GitHub:
     def __init__(self):
         self._client = urllib.request.build_opener(NoRedirect())
 
-    def get(self, path, *, public_probe=False):
+    def get(self, path):
         need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
         where = read_subject(path)
         headers = {"User-Agent": "FixLog/0.1", "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28"}
         token = os.getenv("FIXLOG_GITHUB_TOKEN")
-        if token and not public_probe:
+        if token:
             headers["Authorization"] = "Bearer " + token
         try:
             req = urllib.request.Request("https://api.github.com" + path, headers=headers)
@@ -76,6 +76,9 @@ class GitHub:
             message = f"GitHub returned HTTP {exc.code} for {where}"
             if exc.code in (301, 404, 410):
                 raise MissingArtifact(message + ".") from None
+            if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
+                raise Problem(f"GitHub's request limit is used up (reading {where}). Nothing was written. Try again later"
+                              + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")) from None
             raise Problem(message + "; check public access, rate limit or configuration.") from None
         except Problem:
             raise
@@ -84,7 +87,8 @@ class GitHub:
 
 
 def public_repo(api, r):
-    data, _ = api.get("/repos/" + r, public_probe=True)
+    """GitHub's own private and visibility fields decide, also when a token could read more."""
+    data, _ = api.get("/repos/" + r)
     need(isinstance(data, dict) and data.get("private") is False and data.get("visibility") == "public"
          and str(data.get("full_name")).lower() == r and type(data.get("id")) is int
          and data["id"] > 0 and type(data.get("fork")) is bool and isinstance(data.get("default_branch"), str)
@@ -110,7 +114,7 @@ def author_id(row):
 
 
 def profile_id(api, user):
-    obj, _ = api.get("/users/" + user, public_probe=True)
+    obj, _ = api.get("/users/" + user)
     need(isinstance(obj, dict) and str(obj.get("login")).lower() == user and obj.get("type") == "User"
          and type(obj.get("id")) is int and obj["id"] > 0, "Unable to establish the profile account identity.")
     return obj["id"]
@@ -258,7 +262,6 @@ def collect(api, config, previous=None):
     uid = profile_id(api, user)
     need(previous.get("user_id", uid) == uid, "Profile login now identifies a different account; previous history was not replaced.")
     repos = config["repositories"]
-    # Authorization credentials, if present, are never used to decide that a source is public.
     metadata = {r: named_repo(api, r) for r in sorted(repos)}
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
     found = set()
