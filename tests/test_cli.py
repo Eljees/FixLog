@@ -217,11 +217,11 @@ class Run(unittest.TestCase):
     def test_a_repository_that_left_public_view_is_named_with_the_way_out(self):
         self.cli("sync")
         original = self.outputs()
-        real, status = self.api.get, 404
+        original_get, status = self.api.get, 404
         def get(path):
             if path == f"/repos/{REPO}":
                 raise MissingArtifact(f"GitHub returned HTTP {status} for {REPO}.")
-            return real(path)
+            return original_get(path)
         with patch.object(self.api, "get", side_effect=get):
             for status in (301, 404):
                 error = self.cli("sync", rc=2)
@@ -230,13 +230,13 @@ class Run(unittest.TestCase):
                 self.assertEqual(self.outputs(), original)
 
     def test_an_entry_outside_the_tracked_repositories_names_the_repository(self):
-        for link, words in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in "repositories" in fixlog.json'),
-                            (REPO+"#2", REPO+"#2 is the wrong kind of link here")):
+        for link, message in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in "repositories" in fixlog.json'),
+                              (REPO+"#2", REPO+"#2 is the wrong kind of link here")):
             with self.subTest(link=link):
                 self.config["entries"] = [{"issue": REPO+"#1", "title": "A bug",
                                            "implementations": [{"ref": link, "relation": "full"}]}]
                 self.save()
-                self.assertIn(words, self.cli("sync", rc=2))
+                self.assertIn(message, self.cli("sync", rc=2))
 
     def test_missing_changed_and_reused_repository(self):
         self.cli("sync")
@@ -623,10 +623,18 @@ class Run(unittest.TestCase):
                 saved = json.loads((folder/"fixlog.json").read_text())
                 self.assertEqual((saved["user"], saved["repositories"]), ("octo", ["octo/tool"]))
 
+    def test_init_keeps_the_rules_for_logins_and_repository_names_apart(self):
+        # Only a login is written with @, and only a repository's address ends in .git.
+        for n, (user, repo) in enumerate((("octo.git", "octo/tool"), ("octo", "@octo/tool"))):
+            with self.subTest(user=user, repo=repo):
+                folder = self.root/f"refused-{n}"
+                self.cli("--root", str(folder), "init", "--user", user, "--repo", repo, rc=2)
+                self.assertFalse((folder/"fixlog.json").exists())
+
     def test_init_without_a_repository_says_how_to_add_one(self):
-        words = "No repository is tracked yet"
-        self.assertIn(words, self.cli("--root", str(self.root/"none"), "init", "--user", "octo"))
-        self.assertNotIn(words, self.cli("--root", str(self.root/"one"), "init", "--user", "octo", "--repo", REPO))
+        next_step = "No repository is tracked yet"
+        self.assertIn(next_step, self.cli("--root", str(self.root/"none"), "init", "--user", "octo"))
+        self.assertNotIn(next_step, self.cli("--root", str(self.root/"one"), "init", "--user", "octo", "--repo", REPO))
 
     def test_init_refuses_overwrite(self):
         self.cli("init", "--user", "octo", rc=2)

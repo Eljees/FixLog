@@ -120,7 +120,7 @@ def profile_id(api, user):
     return obj["id"]
 
 
-def search(api, r, user, kind, since, uid=None, hints=None, references=None):
+def search(api, r, user, kind, since, uid=None, closing_mentions=None, other_mentions=None):
     uid = profile_id(api, user) if uid is None else uid
     commits = kind == "@"
     endpoint = "commits" if commits else "issues"
@@ -159,16 +159,16 @@ def search(api, r, user, kind, since, uid=None, hints=None, references=None):
             need(str(item.get("html_url")).lower() == url(key) and author_id(item) == uid,
                  "Search returned a different artifact or author; retry.")
             result.add(key)
-            if hints is not None and kind in "!@":
+            if closing_mentions is not None and kind in "!@":
                 commit = item.get("commit")
                 text = item.get("body") if kind == "!" else commit.get("message") if isinstance(commit, dict) else None
                 found_issues = hinted_issues(r, text)
                 if found_issues:
-                    hints.setdefault(key, set()).update(found_issues)
-                if references is not None and kind == "!":
+                    closing_mentions.setdefault(key, set()).update(found_issues)
+                if other_mentions is not None and kind == "!":
                     suggested = referenced_issues(r, text) - found_issues
                     if suggested:
-                        references.setdefault(key, set()).update(suggested)
+                        other_mentions.setdefault(key, set()).update(suggested)
         if not nxt:
             need(len(result) == expected, "Incomplete search pagination; history was not replaced.")
             return result
@@ -247,7 +247,8 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
             "sha": ident}
 
 
-def named_repo(api, r):
+def configured_repo_metadata(api, r):
+    """GitHub's record of a repository listed in fixlog.json; if it isn't public under that name, say what to do."""
     try:
         return public_repo(api, r)
     except MissingArtifact:
@@ -262,16 +263,16 @@ def collect(api, config, previous=None):
     uid = profile_id(api, user)
     need(previous.get("user_id", uid) == uid, "Profile login now identifies a different account; previous history was not replaced.")
     repos = config["repositories"]
-    metadata = {r: named_repo(api, r) for r in sorted(repos)}
+    metadata = {r: configured_repo_metadata(api, r) for r in sorted(repos)}
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
     found = set()
-    hints, references = {}, {}
+    closing_mentions, other_mentions = {}, {}
     known = previous.get("repos", {})
     for r, info in metadata.items():
         need(r not in known or known[r]["id"] == info["id"], "Repository identity changed; review before replacing history.")
         next_state["repos"][r] = {k: info[k] for k in ("id", "fork")}
         for kind in "#!@":
-            found.update(search(api, r, user, kind, config.get("since"), uid, hints, references))
+            found.update(search(api, r, user, kind, config.get("since"), uid, closing_mentions, other_mentions))
     # Earlier discoveries are historical candidates, not claims of present integration.
     if previous.get("user_id") == uid:
         found.update(k for k in previous.get("candidates", []) if ref_parts(k)[0] in repos)
@@ -299,7 +300,7 @@ def collect(api, config, previous=None):
     for k in sorted(needed):
         next_state["items"][k] = observe(k)
     next_state["auto"], next_state["suggestions"] = {}, []
-    discover_links(api, config, next_state, previous, hints, references, observe, issues, pulls, utc_moment)
+    discover_links(api, config, next_state, previous, closing_mentions, other_mentions, observe, issues, pulls, utc_moment)
     for key in ("auto", "suggestions"):
         if not next_state[key]:
             del next_state[key]

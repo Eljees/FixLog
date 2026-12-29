@@ -45,45 +45,50 @@ def edit(original, args, state=None):
         value = getattr(args, pref)
         if value is not None:
             entry[pref] = value
-    requested = {}
+    requested_relations = {}
     for relation in RELATIONS:
         for value in getattr(args, relation):
             change = target(value, repos, "!@")
-            need(change not in requested or requested[change] == relation,
+            need(change not in requested_relations or requested_relations[change] == relation,
                  "Conflicting implementation relationships in one command.")
-            requested[change] = relation
-    links = {row["ref"]: row for row in entry["implementations"]}
+            requested_relations[change] = relation
+    existing_links = {row["ref"]: row for row in entry["implementations"]}
     new_links = []
-    for change, relation in requested.items():
-        if change in links:
-            links[change]["relation"] = relation
+    for change, relation in requested_relations.items():
+        if change in existing_links:
+            existing_links[change]["relation"] = relation
         else:
             new_links.append({"ref": change, "relation": relation})
     if new_links:
         entry["implementations"] = sorted(entry["implementations"] + new_links, key=lambda row: row["ref"])
     if args.test:
-        paths = {test_path(value) for value in args.test}
-        visible = next(e for e in journal_entries(result, state) if subject(e) == key)
-        credited = {ref: row["sha"] for ref, row in qualifying_changes(visible, state)}
-        named = [ref for ref in credited if len(credited) == 1 or ref in requested]
-        need(len(named) == 1, "Name the one credited change this test belongs to in the same command, "
-                              "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
-        change = named[0]
-        binding = {"change": change, "revision": credited[change]}
-        saved = entry.get("test_source", binding)
-        need(saved == binding or credited.get(saved["change"]) != saved["revision"],
-             f"This record already links tests for {saved['change']}; it can hold tests for one change.")
+        test_paths = {test_path(value) for value in args.test}
+        journal_entry = next(e for e in journal_entries(result, state) if subject(e) == key)
+        revision_by_credited_change = {ref: row["sha"] for ref, row in qualifying_changes(journal_entry, state)}
+        eligible_changes = [ref for ref in revision_by_credited_change
+                            if len(revision_by_credited_change) == 1 or ref in requested_relations]
+        need(len(eligible_changes) == 1,
+             "Name the one credited change this test belongs to in the same command, "
+             "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
+        tested_change = eligible_changes[0]
+        test_source = {"change": tested_change, "revision": revision_by_credited_change[tested_change]}
+        existing_test_source = entry.get("test_source", test_source)
+        need(existing_test_source == test_source
+             or revision_by_credited_change.get(existing_test_source["change"]) != existing_test_source["revision"],
+             f"This record already links tests for {existing_test_source['change']}; it can hold tests for one change.")
         if "regression_tests" in entry:
-            legacy = list(test_sources({"implementations": entry["implementations"],
-                                        "regression_tests": entry["regression_tests"]}))
-            keep = [old for old, (ref, sha, path) in zip(entry["regression_tests"], legacy)
-                    if (ref, sha) != (change, credited[change]) and path not in paths]
-            paths.update(path for ref, sha, path in legacy if (ref, sha) == (change, credited[change]))
+            legacy_sources = list(test_sources({"implementations": entry["implementations"],
+                                                "regression_tests": entry["regression_tests"]}))
+            other_legacy_tests = [
+                legacy_test for legacy_test, (ref, sha, path) in zip(entry["regression_tests"], legacy_sources)
+                if (ref, sha) != (tested_change, revision_by_credited_change[tested_change]) and path not in test_paths]
+            test_paths.update(path for ref, sha, path in legacy_sources
+                              if (ref, sha) == (tested_change, revision_by_credited_change[tested_change]))
             del entry["regression_tests"]
-            if keep:
-                entry["regression_tests"] = keep
-        if entry.get("test_source") == binding:
-            paths.update(entry["tests"])
-        entry["tests"] = sorted(paths)
-        entry["test_source"] = binding
+            if other_legacy_tests:
+                entry["regression_tests"] = other_legacy_tests
+        if entry.get("test_source") == test_source:
+            test_paths.update(entry["tests"])
+        entry["tests"] = sorted(test_paths)
+        entry["test_source"] = test_source
     return configuration(result)

@@ -90,11 +90,14 @@ def utc_today():
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-def recorded_facts(state, unlinked=True):
-    """Ignore the check date and position of existing tips, but not first observations; unlinked IDs only if asked."""
+def snapshot_facts_to_compare(state, include_candidates=True):
+    """The part of a snapshot that has to differ before a refresh saves a new one.
+
+    The check date and the position of a known default branch are left out. The list of candidates is optional.
+    """
     return {
         **{name: value for name, value in state.items()
-           if name != "checked" and (unlinked or name != "candidates")},
+           if name != "checked" and (include_candidates or name != "candidates")},
         "repos": {name: {key: True if key == "default_tip" else value for key, value in meta.items()}
                   for name, meta in state["repos"].items()},
     }
@@ -118,10 +121,19 @@ def date_view(config, state, when):
     return "\n".join(out)
 
 
-def plain_name(text):
-    """Read an account or repository name from what people paste: a link, @login, capitals or .git."""
-    name = re.sub(r"^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:|@)", "", text.strip().lower())
-    return name.rstrip("/").removesuffix(".git")
+def without_github_address(text):
+    """What follows github.com in a pasted link or clone address, in lowercase and without a closing slash."""
+    return re.sub(r"^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:)", "", text.strip().lower()).rstrip("/")
+
+
+def normalize_github_login(text):
+    """The login in what people paste: a login, an @login or a profile link."""
+    return without_github_address(text).removeprefix("@")
+
+
+def normalize_repository_name(text):
+    """The owner/name in what people paste: a name, a repository link or a clone address ending in .git."""
+    return without_github_address(text).removesuffix(".git")
 
 
 def run(args, api=None):
@@ -134,8 +146,8 @@ def run(args, api=None):
         with writer(root):
             need(not config_path.exists() and not state_path.exists() and not readme.exists(),
                  "Initialize in an empty directory without an existing configuration, records or README.")
-            c = {"version": 1, "user": plain_name(args.user), "repositories": [plain_name(r) for r in args.repo],
-                 "entries": [], "exclude": []}
+            c = {"version": 1, "user": normalize_github_login(args.user),
+                 "repositories": [normalize_repository_name(r) for r in args.repo], "entries": [], "exclude": []}
             if args.since:
                 c["since"] = args.since
             write(config_path, encode(configuration(c)))
@@ -218,7 +230,8 @@ def run(args, api=None):
             state["checked"] = utc_today()
             validate_state(c, state)
             if (old is not None and old.get("checked", "")[:7] == state["checked"][:7]
-                    and recorded_facts(old, not args.changes_only) == recorded_facts(state, not args.changes_only)):
+                    and snapshot_facts_to_compare(old, not args.changes_only)
+                    == snapshot_facts_to_compare(state, not args.changes_only)):
                 state = old
         else:
             state = validate_state(c, read_saved_snapshot(state_path))

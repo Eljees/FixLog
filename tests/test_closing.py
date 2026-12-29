@@ -218,11 +218,11 @@ class Closure(unittest.TestCase):
         self.assertIn(REPO+"#9", json.loads(self.outputs()[0])["candidates"])
 
     def test_recorded_fixes_do_not_use_up_the_limit_on_new_links(self):
-        with patch("fixlog.closing.NEW_LINKS", 0):
+        with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
             self.assertIn("narrow 'since'", self.cli("sync", rc=2))
         self.cli("sync")
         before = self.outputs()
-        with patch("fixlog.closing.NEW_LINKS", 0):
+        with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
             self.cli("sync")
             self.assertEqual(self.outputs(), before)
             self.api.pulls[10] = dict(pr(10), body="Fixes #4")
