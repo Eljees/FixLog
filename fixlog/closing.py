@@ -12,7 +12,8 @@ HINT = re.compile(
     re.IGNORECASE,
 )
 
-
+# One sync judges at most this many links that it hasn't recorded before.
+NEW_LINKS = 200
 NUMBER = r"[1-9][0-9]*"
 REFS = re.compile(rf"(?im)^refs?\s+(#{NUMBER}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{NUMBER})*)(?=[.;\s]|$)")
 PARTIAL_LINK = re.compile(
@@ -196,7 +197,8 @@ def discover_links(api, config, state, previous, hints, references, observe, iss
             for issue in targets:
                 if issue not in exclude and ref not in exclude and issue not in manual and (issue, ref) not in judged:
                     by_issue[issue][ref] = exact
-    need(sum(map(len, by_issue.values())) <= 200,
+    recorded = {(issue, row["ref"]) for issue, row in old.items()}
+    need(sum((issue, ref) not in recorded for issue, refs in by_issue.items() for ref in refs) <= NEW_LINKS,
          "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.")
 
     def observe_change(issue, ref):
