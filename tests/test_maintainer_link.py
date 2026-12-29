@@ -134,6 +134,7 @@ class MaintainerLinks(unittest.TestCase):
             (1, {"commit_url": "https://api.github.com/repos/stranger/project/commits/"+SHA}),
             (2, {"issue_url": API_REPO+"/issues/5"}),
             (2, {"html_url": BASE+"/issues/5#issuecomment-95"}),
+            (3, {"commit_id": "c"*40, "commit_url": API_REPO+"/commits/"+"c"*40}),
         )
         for index, fields in changes:
             with self.subTest(index=index, fields=fields):
@@ -163,6 +164,7 @@ class MaintainerLinks(unittest.TestCase):
             (original_pr, "> " + good.replace("\n\n", "\n> ").replace("\n\n", "\n> ")),
             (original_pr, good.replace("after [PR #9]", "after [PR #10]")),
             (original_pr, good.replace(MERGE, BASE+"/commit/"+"c"*40)),
+            (original_pr, good.replace(f"[{SHA[:7]}]", "[ccccccc]")),
         ):
             with self.subTest(receipt=receipt, pr_body=pr_body):
                 self.api.events[2]["body"], self.api.pulls[9]["body"] = receipt, pr_body
@@ -204,13 +206,15 @@ class MaintainerLinks(unittest.TestCase):
         self.assert_only_suggestion(snapshot)
         self.assertIn({"issue": ISSUE, "ref": REPO+"!10"}, snapshot["suggestions"])
 
-    def test_later_ordinary_comment_keeps_the_issue_in_review(self):
+    def test_an_ordinary_comment_at_or_after_the_statement_keeps_the_issue_in_review(self):
         self.assert_report(self.observe())
-        later = self.api.receipt(key=96)
-        later.update(created_at=CLOCK+"09Z", updated_at=CLOCK+"09Z",
-                     body="This closing note does not identify a single implementation.")
-        self.api.events.append(later)
-        self.assert_only_suggestion(self.observe())
+        note = self.api.receipt(key=96)
+        note["body"] = "This closing note does not identify a single implementation."
+        self.api.events.append(note)
+        for second in ("08Z", "09Z"):
+            with self.subTest(second=second):
+                note.update(created_at=CLOCK+second, updated_at=CLOCK+second)
+                self.assert_only_suggestion(self.observe())
 
     def test_cached_admission_rechecks_ancestry_even_without_rediscovery_and_interruptions_preserve_bytes(self):
         self.assert_report(self.observe())

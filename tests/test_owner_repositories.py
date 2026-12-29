@@ -95,10 +95,28 @@ class OwnerRepositories(unittest.TestCase):
         self.assertEqual(list(self.credited_changes()), ["octo/compass#4"])
 
     def test_someone_elses_commit_is_not_credited(self):
-        self.github.add_issue("octo/compass", 7, by="octo")
-        self.github.add_commit("octo/compass", "friend", "Fixes #7")
+        for number, author in ((7, "friend"), (8, None)):
+            self.github.add_issue("octo/compass", number, by="octo")
+            sha = self.github.add_commit("octo/compass", author, f"Fixes #{number}", committer="octo")
+            with self.subTest(author=author):
+                self.cli("sync")
+                self.assertNotIn(f"octo/compass#{number}", self.credited_changes())
+                self.assertNotIn(sha, self.cli("review", "--all"))
+
+    def test_a_failed_read_stops_the_sync_instead_of_dropping_a_fix(self):
         self.cli("sync")
-        self.assertNotIn("octo/compass#7", self.credited_changes())
+        before = self.outputs()
+        self.github.add_issue("octo/compass", 7, by="friend")
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        real_get = self.github.get
+        for unreadable in ("/repos/octo/compass", "/repos/octo/compass/issues/7/timeline"):
+            def get(path):
+                if path.split("?")[0] == unreadable:
+                    raise Problem("GitHub returned HTTP 500.")
+                return real_get(path)
+            with self.subTest(unreadable=unreadable), patch.object(self.github, "get", get):
+                self.cli("sync", rc=2)
+                self.assertEqual(self.outputs(), before)
 
     def test_a_closing_commit_that_is_gone_does_not_stop_the_sync(self):
         self.github.add_issue("octo/compass", 7, by="octo")
@@ -118,6 +136,14 @@ class OwnerRepositories(unittest.TestCase):
         self.track("octo/*", bug_labels=[])
         self.cli("sync")
         self.assertEqual(self.credited_changes(), {})
+
+    def test_the_bug_label_shows_as_plain_text(self):
+        label = "[bug](https://example.com)"
+        self.github.add_issue("octo/compass", 7, by="octo", labels=(label,))
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.track("octo/*", bug_labels=[label])
+        self.cli("sync")
+        self.assertIn(rb"issue label: \[bug\](https://example.com).", self.outputs()[1])
 
     def test_a_counted_fix_stays_when_since_moves_past_it(self):
         self.track("octo/*", since="2026-01-05")

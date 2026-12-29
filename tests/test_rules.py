@@ -40,3 +40,15 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.answer(), "Reverted")
         self.state["items"][rev]["state"] = "closed-unmerged"
         self.assertEqual(self.answer(), "Merged")
+
+    def test_a_commit_on_the_default_branch_can_revert_a_fix(self):
+        revert = "example/app@" + "b"*40
+        self.entry["implementations"][0]["reverted_by"] = revert
+        self.state["items"][revert] = {"own": False, "state": "default", "date": "2026-02-02", "sha": "b"*40}
+        self.assertEqual(self.answer(), "Reverted")
+
+    def test_the_date_is_that_of_the_latest_full_fix(self):
+        commit = "example/app@" + "b"*40
+        self.entry["implementations"].append({"ref": commit, "relation": "full"})
+        self.state["items"][commit] = {"own": True, "state": "default", "date": "2026-01-01", "sha": "b"*40}
+        self.assertEqual(status(self.entry, self.state), ("Merged", "2026-01-02"))

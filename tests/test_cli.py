@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from email.message import Message
 import io
 from http.client import IncompleteRead
 import json
@@ -9,12 +10,14 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from fixlog.cli import main
 from fixlog.closing import MissingArtifact
 from fixlog.github import GitHub, search
 from fixlog.model import Problem
+from fixlog.render import MARK
 
 REPO = "octo/project"
 BASE = "https://github.com/" + REPO
@@ -80,7 +83,7 @@ class API:
             return deepcopy(self.issues[number]), False
         if path.startswith(base + "/pulls/"):
             return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
-        if path == base + "/commits/main":
+        if path in (base + "/commits/main", base + "/commits/trunk"):
             return {"sha": self.tip}, False
         if path == base + "/commits/" + SHA:
             return {"author": {"login": "octo", "id": 7}, "html_url": BASE + "/commit/" + SHA, "sha": SHA,
@@ -152,6 +155,9 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.assertIn(b"**On default branch**", self.outputs()[1])
         self.assertIn(b"Issue reopened", self.outputs()[1])
+        reopened = self.outputs()
+        self.cli("sync")
+        self.assertEqual(self.outputs(), reopened)
         self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
         self.cli("sync")
         self.assertIn(b"outside the default branch", self.outputs()[1])
@@ -201,16 +207,18 @@ class Run(unittest.TestCase):
         self.assertNotIn("anything sensitive", self.cli("sync", rc=2))
         self.assertEqual(before, self.outputs())
         self.api.responses.clear()
+        self.api.calls.clear()  # repo_end answers from the second read of the repository on.
         self.api.repo_end = dict(self.api.repo, private=True, visibility="private")
         self.cli("sync", rc=2)
         self.assertEqual(before, self.outputs())
 
     def test_a_repository_that_github_does_not_call_public_is_refused_even_if_it_can_be_read(self):
         public = dict(self.api.repo)
+        without_visibility = {name: value for name, value in public.items() if name != "visibility"}
         for answer in ({"private": True, "visibility": "private"}, {"private": True, "visibility": "internal"},
-                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}):
+                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}, {}):
             with self.subTest(answer=answer):
-                self.api.repo = {**public, **answer}
+                self.api.repo = {**(public if answer else without_visibility), **answer}
                 self.assertIn("visibility could not be confirmed", self.cli("sync", rc=2))
                 self.assertFalse((self.root/"README.md").exists() or (self.root/"data").exists())
 
@@ -241,8 +249,10 @@ class Run(unittest.TestCase):
     def test_missing_changed_and_reused_repository(self):
         self.cli("sync")
         original = self.outputs()
-        for changes in ({"id": 999}, {"visibility": "internal"}, {"full_name": "octo/replacement"}):
+        for changes in ({"id": 999}, {"visibility": "internal"}, {"full_name": "octo/replacement"},
+                        {"default_branch": "trunk"}):
             with self.subTest(changes=changes):
+                self.api.calls.clear()
                 self.api.repo_end = dict(self.api.repo, **changes)
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), original)
@@ -316,6 +326,8 @@ class Run(unittest.TestCase):
         self.sync_on("2027-01-02")
         self.assertEqual(self.outputs(), refreshed)
         self.cli("check")
+        self.sync_on("2028-01-01")  # The same month, a year later.
+        self.assertEqual(json.loads(self.outputs()[0])["checked"], "2028-01-01")
 
     def test_sync_keeps_real_change_without_waiting_for_next_month(self):
         self.sync_on("2026-01-01")
@@ -380,10 +392,13 @@ class Run(unittest.TestCase):
     def test_edited_display_and_stale_lock_are_detected(self):
         self.cli("sync")
         readme = self.root/"README.md"
-        readme.write_text("Personal notes, not generated")
+        readme.write_bytes(readme.read_bytes().replace(b"\n", b"\r\n"))
         self.cli("check", rc=2)
-        self.cli("build", rc=2)
-        self.assertEqual(readme.read_text(), "Personal notes, not generated")
+        for text in ("Personal notes, not generated", f"My notes about the line {MARK}\n"):
+            readme.write_text(text)
+            self.cli("check", rc=2)
+            self.cli("build", rc=2)
+            self.assertEqual(readme.read_text(), text)
         (self.root/".fixlog.lock").touch()
         self.cli("sync", rc=2)
 
@@ -453,6 +468,10 @@ class Run(unittest.TestCase):
         out.symlink_to(source)
         self.cli("sync", rc=2)
         self.assertEqual(source.read_bytes(), original)
+        out.unlink()
+        elsewhere = (self.root/"data").rename(self.root/"elsewhere")
+        (self.root/"data").symlink_to(elsewhere)
+        self.assertIn("must not be symbolic links", self.cli("sync", rc=2))
 
     def test_profile_login_reused_never_inherits_old_history(self):
         self.cli("sync")
@@ -484,7 +503,7 @@ class Run(unittest.TestCase):
         path = self.root/"data"/"records.json"
         path.write_text(json.dumps(corrupt))
         before = self.outputs()
-        for cmd in ("build", "check"):
+        for cmd in ("build", "check", "sync"):
             with self.subTest(command=cmd):
                 error = self.cli(cmd, rc=2)
                 self.assertIn("does not match the author's identity", error)
@@ -571,6 +590,12 @@ class Run(unittest.TestCase):
         error = str(caught.exception)
         self.assertIn("octo/project", error)
         self.assertNotIn("omit-this", error)
+        failure = HTTPError("https://api.github.com/x", 500, "omit-this-reason", Message(), None)
+        with patch.object(transport._client, "open", side_effect=failure):
+            with self.assertRaises(Problem) as caught:
+                transport.get("/repos/octo/project/commits/omit-this-branch")
+        self.assertIn("octo/project", str(caught.exception))
+        self.assertNotIn("omit-this", str(caught.exception))
 
     def test_fresh_journal_explains_the_missing_snapshot_until_first_sync(self):
         self.root = self.root/"fresh-journal"

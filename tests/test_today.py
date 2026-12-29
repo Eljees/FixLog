@@ -118,6 +118,13 @@ class Today(unittest.TestCase):
         self.assertLess(three.index("| Date | Project |"), three.index("### Monthly activity"))
         for month in ("2026-01", "2026-02", "2026-03"):
             self.assertIn(f"| {month} | 1 |", three)
+        busy_month = json.loads(json.dumps(third))
+        for number in range(100, 113):
+            busy_month["items"][f"{REPO}!{number}"] = dict(third["items"][REPO+"!3"])
+            busy_month["items"][f"{REPO}#{number}"] = dict(third["items"][REPO+"#1"])
+            c["entries"].append({"issue": f"{REPO}#{number}", "title": "One of many", "implementations": [self.link(f"{REPO}!{number}")]})
+        self.assertRegex(render(c, busy_month), r"\| 2026-01 \| 1 \| `█+` \|")
+        del c["entries"][-13:]
         self.assertIn("3 recorded fixes** across 1 public project.", doc)
         self.assertIn(r"First qualifying defect \| literal", doc)
         self.assertEqual(doc.count("<details>"), 1)

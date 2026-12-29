@@ -43,15 +43,17 @@ class FakeGitHub:
             "state": "open", "state_reason": None, "labels": [{"name": label} for label in labels],
             "created_at": at, "closed_at": None, "timeline": []}
 
-    def add_commit(self, repository, by, message, *, at="2026-01-10T12:00:00Z"):
-        """Push a commit to the default branch. As on GitHub, "Fixes #4" in its message closes issue 4."""
+    def add_commit(self, repository, by, message, *, at="2026-01-10T12:00:00Z", committer=None):
+        """Push a commit to the default branch. As on GitHub, "Fixes #4" in its message closes issue 4.
+        by is None for an author whose email belongs to no account."""
         sha = hashlib.sha1(f"{repository} {by} {message} {at} {len(self.commits)}".encode()).hexdigest()
         self.commits[repository, sha] = {
-            "sha": sha, "html_url": f"https://github.com/{repository}/commit/{sha}", "author": self.accounts[by],
+            "sha": sha, "html_url": f"https://github.com/{repository}/commit/{sha}",
+            "author": self.accounts.get(by), "committer": self.accounts[committer or by],
             "commit": {"message": message, "author": {"date": at}, "committer": {"date": at}},
             "repository": {"full_name": repository}}
         for number in re.findall(r"\bFixes #(\d+)", message):
-            self.close_issue(repository, int(number), by=by, at=at, commit_sha=sha)
+            self.close_issue(repository, int(number), by=committer or by, at=at, commit_sha=sha)
         return sha
 
     def merge_pull(self, repository, number, *, by, body, at="2026-01-10T12:00:00Z"):
@@ -123,7 +125,8 @@ class FakeGitHub:
         if term == "user":
             return not repository["private"] and not repository["fork"] and repository_name.split("/")[0] == value
         if term == "author":
-            return (artifact.get("author") or artifact.get("user"))["login"] == value
+            account = artifact.get("author") or artifact.get("user")
+            return account is not None and account["login"] == value
         if term == "is":
             return {"public": not repository["private"], "issue": "timeline" in artifact, "pr": "pull_request" in artifact,
                     "closed": artifact.get("state") == "closed"}[value]

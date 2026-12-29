@@ -189,6 +189,14 @@ class Closure(unittest.TestCase):
         self.api.issues[4].update(state="open", closed_at=None)
         self.assertEqual(self.cli("sync", "--changes-only").splitlines(), ["No longer counted: "+u])
         self.assertNotIn("No longer counted:", self.cli("sync"))
+        self.api.issues[4].update(state="closed", closed_at=DATE)
+        self.assertIn("Added: "+u, self.cli("sync"))
+        self.cli("exclude", REPO+"!9")
+        self.cli("build")
+        self.assertNotIn(b"/pull/9", self.outputs()[1])
+        self.cli("exclude", REPO+"!9", "--undo")
+        self.api.issues[4].update(state="open", closed_at=None)
+        self.cli("sync")
         # A manually attributed fix remains credited even when its issue is open.
         self.cli("add", REPO+"#4", "--title", "My checked title", "--full", REPO+"!9")
         self.assertIn("Added: "+u, self.cli("sync"))
@@ -240,6 +248,18 @@ class Closure(unittest.TestCase):
         self.assertNotIn("Added:", result)
         self.assertNotIn("starting list", self.cli("sync"))
 
+    def test_an_old_snapshot_without_account_ids_does_not_pass_on_its_candidates(self):
+        self.cli("sync")
+        records_path = self.root/"data"/"records.json"
+        records = json.loads(records_path.read_bytes())
+        del records["user_id"]
+        for facts in records["items"].values():
+            del facts["author_id"]
+        records["candidates"].append(REPO+"#77")
+        records_path.write_text(json.dumps(records))
+        self.cli("sync")
+        self.assertNotIn(REPO+"#77", self.cli("review", "--all"))
+
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]
         self.cli("sync")
@@ -264,6 +284,16 @@ class Closure(unittest.TestCase):
         self.cli("sync")
         self.assertNotIn(b"**Merged**", self.outputs()[1])
         self.assertNotIn("Suggested public links", self.cli("review"))
+
+    def test_the_order_of_search_results_changes_no_file(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.api.pulls[10] = dict(pr(10), body=self.api.pulls[9]["body"])
+        self.cli("sync")
+        before = self.outputs()
+        self.assertEqual(len(json.loads(before[0])["suggestions"]), 2)
+        self.api.pulls = dict(reversed(self.api.pulls.items()))
+        self.cli("sync")
+        self.assertEqual(self.outputs(), before)
 
     def test_review_puts_suggestions_first_and_requires_all_for_bare_ids(self):
         self.api.events = [self.api.event(sha=None)]
@@ -347,6 +377,7 @@ class Closure(unittest.TestCase):
             ({}, [self.api.event(sha="a"*39+"b")]),
             ({}, [dict(self.api.event(), commit_url="https://api.github.com/repos/wrong/repo/commits/"+SHA)]),
             ({}, [self.api.event(), self.api.event(89, sha=None, kind="reopened")]),
+            ({}, [self.api.event(87, sha=None, kind="reopened"), self.api.event()]),
             ({"closed_at": "2026-01-01T18:00:00Z"},
              [self.api.event(), self.api.event(89, None, "2026-01-01T18:00:00Z")]),
         )
@@ -409,11 +440,12 @@ class Closure(unittest.TestCase):
     def test_existing_event_survives_body_edits_but_not_a_reopen(self):
         self.cli("sync")
         previous = self.outputs()
-        self.api.pulls[9]["body"] = "Edited the wording without changing the issue history."
-        self.api.calls.clear()
-        self.cli("sync")
-        self.assertEqual(previous, self.outputs())
-        self.assertTrue(any("/issues/4/timeline?" in path for path in self.api.calls))
+        for body in ("Edited the wording without changing the issue history.", "Refs #4"):
+            self.api.pulls[9]["body"] = body
+            self.api.calls.clear()
+            self.cli("sync")
+            self.assertEqual(previous, self.outputs())
+            self.assertTrue(any("/issues/4/timeline?" in path for path in self.api.calls))
         self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
         self.api.events.append(self.api.event(89, None, "2026-01-01T18:00:00Z", "reopened"))
         self.cli("sync")

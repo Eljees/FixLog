@@ -64,6 +64,11 @@ class Recorded(unittest.TestCase):
                 public_repo(api, REPO)
         self.assertIn("request limit is used up", str(stopped.exception))
         self.assertIn("FIXLOG_GITHUB_TOKEN", str(stopped.exception))
+        # GitHub's documentation allows 429 for the same limit.
+        too_many = HTTPError("https://api.github.com/x", 429, "Too Many Requests", headers, None)
+        with patch.object(api._client, "open", side_effect=too_many), self.assertRaises(Problem) as stopped:
+            public_repo(api, REPO)
+        self.assertIn("request limit is used up", str(stopped.exception))
 
     def test_a_commit_that_is_gone_is_a_missing_artifact(self):
         api, gone = GitHub(), RECORDED["commit that is gone"]

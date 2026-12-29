@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 from fixlog.workflow_settings import SETTING_PARSERS
@@ -14,6 +15,37 @@ from fixlog.workflow_settings import SETTING_PARSERS
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/sync.yml"
 CALLABLE_WORKFLOW = ROOT / ".github/workflows/fixlog.yml"
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "the action's script needs Bash")
+class ActionScript(unittest.TestCase):
+    """Run the refresh step of action.yml with a stand-in for Python that records its token and ends as told."""
+
+    def run_refresh_step(self, sync_exit_code, **tokens):
+        action = (ROOT / "action.yml").read_text()
+        script = textwrap.dedent(action.split("      run: |\n", 1)[1].split("\n    - ", 1)[0])
+        with tempfile.TemporaryDirectory() as folder:
+            python3 = Path(folder) / "python3"
+            python3.write_text('#!/bin/bash\necho "$FIXLOG_GITHUB_TOKEN" >> "$TOKENS"\n'
+                               f'if [[ " $* " == *" sync "* ]]; then exit {sync_exit_code}; fi\n')
+            python3.chmod(0o755)
+            env = {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "TOKENS": f"{folder}/tokens",
+                   "GITHUB_ACTION_PATH": folder, "GITHUB_WORKSPACE": folder, "GITHUB_OUTPUT": f"{folder}/output"}
+            # GitHub runs a step with `shell: bash` this way.
+            result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                                    env={**env, **tokens}, capture_output=True, text=True)
+            return result.returncode, (Path(folder) / "tokens").read_text().split()
+
+    def test_a_refresh_that_stops_fails_the_step(self):
+        self.assertEqual(self.run_refresh_step(0, FIXLOG_WORKFLOW_TOKEN="workflow")[0], 0)
+        self.assertEqual(self.run_refresh_step(2, FIXLOG_WORKFLOW_TOKEN="workflow")[0], 2)
+
+    def test_the_workflow_token_is_used_when_the_callers_own_is_missing_or_empty(self):
+        for own_token, used in (({}, "workflow"), ({"FIXLOG_GITHUB_TOKEN": ""}, "workflow"),
+                                ({"FIXLOG_GITHUB_TOKEN": "own"}, "own")):
+            with self.subTest(own_token=own_token):
+                _, tokens = self.run_refresh_step(0, FIXLOG_WORKFLOW_TOKEN="workflow", **own_token)
+                self.assertEqual(set(tokens), {used})
 
 
 class LocalRefresh:

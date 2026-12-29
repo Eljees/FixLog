@@ -68,6 +68,11 @@ class Journal(unittest.TestCase):
         self.assertIn("&lt;b&gt;tag&lt;/b&gt;", rendered)
         self.assertEqual(unescape(rendered).replace(r"\*", "*"), prose)
 
+    def test_a_backslash_in_a_title_cannot_end_its_table_cell(self):
+        self.cmd("add", REPO+"#4", "--title", r"Pipe C:\|x", "--full", REPO+"!9")
+        self.cmd("sync")
+        self.assertIn(r"[Pipe C:\\\|x](", self.readme.read_text())
+
     def test_conflicting_and_out_of_scope_edits_leave_all_bytes(self):
         self.cmd("add", REPO+"#4", "--title", "Keep this", "--full", REPO+"!9")
         self.cmd("sync")
@@ -99,6 +104,21 @@ class Journal(unittest.TestCase):
         self.assertEqual({i["ref"]: i["relation"] for i in entry["implementations"]},
                          {REPO+"!9": "full", REPO+"!10": "reference"})
         self.assertIn(b"**Merged**", self.readme.read_bytes())
+
+    def test_adding_a_link_again_keeps_its_recorded_revert(self):
+        self.cmd("add", REPO+"#4", "--title", "Reversed later", "--full", REPO+"!9")
+        config = json.loads(self.cfg.read_bytes())
+        config["entries"][0]["implementations"][0]["reverted_by"] = REPO+"!10"
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("add", REPO+"#4", "--full", REPO+"!9")
+        self.assertEqual(json.loads(self.cfg.read_bytes())["entries"], config["entries"])
+
+    def test_excluding_twice_does_not_reformat_the_settings(self):
+        self.cmd("exclude", REPO+"#4")
+        by_hand = json.dumps(json.loads(self.cfg.read_bytes()), indent=7).encode()
+        self.cfg.write_bytes(by_hand)
+        self.cmd("exclude", REPO+"#4")
+        self.assertEqual(self.cfg.read_bytes(), by_hand)
 
     def test_exclusion_only_hides_named_subject_and_is_reversible(self):
         self.cmd("add", REPO+"#4", "--title", "First issue", "--description", "Retained.", "--full", REPO+"!9")
