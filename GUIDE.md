@@ -4,12 +4,12 @@
 
 1. **Create a new GitHub repository.** Leave it empty: do not add a README, license or `.gitignore` on GitHub. `fixlog init` will not start in a repository with a README. Do not fork a journal with someone else's saved records.
 
-2. **Install FixLog** with Python 3.10 or newer. It has no runtime dependencies. This installs the current CLI from main; the workflow below pins the exact action it runs.
+2. **Install FixLog** with Python 3.10 or newer. It has no runtime dependencies. The CLI and the workflow action below use the same fixed revision. Update both pins together when you upgrade.
 
    ```sh
    python3 -m venv "$HOME/.venvs/fixlog"
    . "$HOME/.venvs/fixlog/bin/activate"
-   python -m pip install 'git+https://github.com/jguida941/FixLog.git@main'
+   python -m pip install 'git+https://github.com/jguida941/FixLog.git@1d68b267a146d367c8f14e005785c293001c0715'
    ```
 
 3. **Clone and initialize your repository.** Replace `YOUR_LOGIN`, `YOUR_JOURNAL` and `OWNER/PROJECT`. You can track another public project where you contribute. Repeat `--repo` for more sources.
@@ -88,7 +88,7 @@
                fi
            run: bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
          - name: Sync and check
-           uses: jguida941/FixLog@2da207688ff45c288bceadb2fb0c84d56d376804
+           uses: jguida941/FixLog@1d68b267a146d367c8f14e005785c293001c0715
            env:
              FIXLOG_GITHUB_TOKEN: ${{ github.token }}
          - name: Commit completed refresh only if changed
