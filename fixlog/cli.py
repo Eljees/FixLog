@@ -204,7 +204,7 @@ def run(args, api=None):
         return 0
     if args.command == "check":
         state = saved_snapshot()
-        need(readme.is_file() and readme.read_bytes() == render(c, state).encode(),
+        need(readme.is_file() and readme.read_bytes() == render(c, state, journal_file is not None).encode(),
              "README differs from the current records; run fixlog build.")
         print("README and records agree. This was an offline check.")
         return 0
@@ -230,7 +230,7 @@ def run(args, api=None):
                 state = records
         else:
             state = saved_snapshot()
-        rendered = render(c, state).encode("utf-8")
+        rendered = render(c, state, journal_file is not None).encode("utf-8")
         need_unchanged_files()
         if args.command == "sync" and state is not records:
             write(state_path, encode(state))

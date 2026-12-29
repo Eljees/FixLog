@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,18 @@ class WorkflowSettings(unittest.TestCase):
         self.on_github("check")
         self.assertEqual(self.counted(), ["octo/compass#4", "octo/lamp#4"])
         self.assertFalse((self.root/"fixlog.json").exists())
+
+    def test_the_readme_links_only_to_files_that_the_log_has(self):
+        def linked_files():
+            files = re.findall(r"\]\((?!https://)([^)]+)\)", (self.root/"README.md").read_text())
+            self.assertEqual([name for name in files if not (self.root/name).is_file()], [])
+            return files
+
+        self.on_github("sync")
+        self.assertEqual(linked_files(), [WORKFLOW_PATH, "data/records.json"])
+        self.journal()
+        self.on_github("sync")
+        self.assertEqual(linked_files(), ["fixlog.json", "data/records.json"])
 
     def test_the_values_of_the_workflow_are_used(self):
         self.github.add_issue("octo/lamp", 5, by="octo", labels=("defect",))
