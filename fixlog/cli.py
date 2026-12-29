@@ -76,10 +76,11 @@ def utc_today():
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-def recorded_facts(state):
-    """Ignore the check date and position of existing tips, but not first observations."""
+def recorded_facts(state, unlinked=True):
+    """Ignore the check date and position of existing tips, but not first observations; unlinked IDs only if asked."""
     return {
-        **{name: value for name, value in state.items() if name != "checked"},
+        **{name: value for name, value in state.items()
+           if name != "checked" and (unlinked or name != "candidates")},
         "repos": {name: {key: True if key == "default_tip" else value for key, value in meta.items()}
                   for name, meta in state["repos"].items()},
     }
@@ -196,7 +197,7 @@ def run(args, api=None):
             state["checked"] = utc_today()
             validate_state(c, state)
             if (old is not None and old.get("checked", "")[:7] == state["checked"][:7]
-                    and recorded_facts(old) == recorded_facts(state)):
+                    and recorded_facts(old, not args.changes_only) == recorded_facts(state, not args.changes_only)):
                 state = old
         else:
             state = validate_state(c, read_saved_snapshot(state_path))

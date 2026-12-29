@@ -162,6 +162,28 @@ class Closure(unittest.TestCase):
         self.cli("exclude", REPO+"#4")
         self.assertIn("No longer counted: "+u, self.cli("sync"))
 
+    def test_an_unrelated_new_issue_gives_the_daily_refresh_nothing_to_commit(self):
+        with patch("fixlog.cli.utc_today", return_value="2026-02-02"):
+            self.cli("sync", "--changes-only")
+        before = self.outputs()
+        self.api.issues[7] = fixture.issue(7, state="open")
+        with patch("fixlog.cli.utc_today", return_value="2026-02-03"):
+            self.assertEqual(self.cli("sync", "--changes-only"), "")
+            self.assertEqual(self.outputs(), before)
+        # The list is saved with the first check of a month, with a real change, and by a sync at the keyboard.
+        with patch("fixlog.cli.utc_today", return_value="2026-03-01"):
+            self.cli("sync", "--changes-only")
+        self.assertIn(REPO+"#7", json.loads(self.outputs()[0])["candidates"])
+        self.api.issues[8] = fixture.issue(8, state="open")
+        self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
+        with patch("fixlog.cli.utc_today", return_value="2026-03-02"):
+            self.cli("sync", "--changes-only")
+        self.assertIn(REPO+"#8", json.loads(self.outputs()[0])["candidates"])
+        self.api.issues[9] = fixture.issue(9, state="open")
+        with patch("fixlog.cli.utc_today", return_value="2026-03-03"):
+            self.cli("sync")
+        self.assertIn(REPO+"#9", json.loads(self.outputs()[0])["candidates"])
+
     def test_old_snapshot_establishes_membership_once_without_fabricating_a_delta(self):
         self.cli("sync")
         path = self.root/"data"/"records.json"
