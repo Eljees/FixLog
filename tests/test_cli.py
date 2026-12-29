@@ -42,10 +42,6 @@ class API:
         self.pulls = {9: pr(), 10: pr(10, "other")}
         self.responses = {}
         self.calls = []
-        self.comment = {"id": 88, "html_url": BASE + "/issues/4#issuecomment-88",
-                        "issue_url": "https://api.github.com/repos/" + REPO + "/issues/4",
-                        "user": {"login": "reviewer", "id": 44, "type": "User"},
-                        "body": f"FixLog verified: {REPO}#4 {REPO}!9 {SHA}"}
         self.compare = {"status": "ahead", "base_commit": {"sha": SHA}, "merge_base_commit": {"sha": SHA}}
         self.tip = "b" * 40
         self.repo_end = None
@@ -77,8 +73,6 @@ class API:
                 items = [{"sha": SHA, "author": {"login": "octo", "id": 7}, "repository": {"full_name": REPO},
                           "html_url": BASE + "/commit/" + SHA}]
             return {"total_count": len(items), "incomplete_results": False, "items": deepcopy(items)}, False
-        if path == base + "/issues/comments/88":
-            return deepcopy(self.comment), False
         if path.startswith(base + "/issues/"):
             number = int(path.rsplit("/", 1)[1])
             if number not in self.issues:
@@ -221,20 +215,29 @@ class Run(unittest.TestCase):
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), original)
 
-    def test_verification_is_exact_and_independently_attributed(self):
+    def test_upgrade_preserves_occupied_legacy_records_instead_of_silently_dropping_them(self):
+        self.cli("sync")
         self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
         self.save()
+        before = self.outputs()
+        self.assertIn("retired independent attestations", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), before)
+        del self.entry["verification"]
+        self.save()
+        path = self.root/"data"/"records.json"
+        state = json.loads(path.read_bytes())
+        state["verified"] = {REPO+"#4": {"reviewer": "other"}}
+        path.write_text(json.dumps(state))
+        before = self.outputs()
+        for verb in ("build", "sync"):
+            self.assertIn("retired independent attestations", self.cli(verb, rc=2))
+            self.assertEqual(self.outputs(), before)
+        state["verified"] = {}
+        path.write_text(json.dumps(state))
+        self.cli("build")
         self.cli("sync")
-        self.assertIn(b"Verification attested by a distinct GitHub account", self.outputs()[1])
-        for patch_fields in ({"user": {"login": "octo", "id": 7, "type": "User"}},
-                             {"body": "An unrelated test passed."}, {"body": self.api.comment["body"].replace("#4", "#5")}):
-            old = deepcopy(self.api.comment)
-            self.api.comment.update(patch_fields)
-            self.cli("sync")
-            self.assertNotIn(b"Verification attested", self.outputs()[1])
-            self.api.comment = old
-        self.api.comment["html_url"] = BASE + "/issues/5#issuecomment-88"
-        self.cli("sync", rc=2)
+        self.assertNotIn("verified", json.loads(path.read_bytes()))
+        self.cli("check")
 
     def test_duplicate_permuted_pages_each_once_and_refuse_holes(self):
         def page(rows, total=2):
@@ -353,12 +356,10 @@ class Run(unittest.TestCase):
         self.cli("sync", rc=2)
 
     def test_default_branch_was_reset_but_its_name_is_unchanged(self):
-        self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
         self.save()
         self.cli("sync")
         before = self.outputs()[1]
         self.assertIn(b"**Merged**", before)
-        self.assertIn(b"Verification attested by a distinct GitHub account", before)
         self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
         self.cli("sync")
         after = self.outputs()[1]
@@ -392,13 +393,6 @@ class Run(unittest.TestCase):
         self.save()
         self.cli("sync")
         self.assertIn(b"**Merged**", self.outputs()[1])
-
-    def test_verification_fails_when_marker_is_an_example(self):
-        self.entry["verification"] = {"implementation": REPO+"!9", "issue_comment_id": 88, "revision": SHA}
-        self.save()
-        self.api.comment["body"] = "I did not verify it. Example marker:\n" + self.api.comment["body"]
-        self.cli("sync")
-        self.assertNotIn(b"Verification attested", self.outputs()[1])
 
     def test_excluded_reversal_not_rendered(self):
         self.entry["implementations"][0]["reverted_by"] = REPO+"!10"

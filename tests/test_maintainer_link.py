@@ -89,7 +89,7 @@ class MaintainerLinks(unittest.TestCase):
                 state = self.observe()
                 self.assert_report(state)
                 self.assertFalse(state["items"][ISSUE]["own"])
-                self.assertFalse(state["verified"])
+                self.assertNotIn("verified", state)
                 raw, readme = self.outputs()
                 self.assertNotIn(b"DO-NOT-EXPORT", raw + readme)
                 self.assertNotIn(b"GitHub closing event", readme)

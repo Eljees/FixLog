@@ -29,15 +29,15 @@ def subject_order(key):
 def render(config, state):
     rows = []
     for entry in journal_entries(config, state):
-        label, proof, date = status(entry, state)
+        label, date = status(entry, state)
         fixes = sorted(ref for rank, observed_label, ref, observed in implementation_choices(entry, state)
                        if rank == CURRENT_CREDIT and (observed_label, observed["date"]) == (label, date))
-        rows.append((date, subject(entry), entry, label, proof, fixes))
+        rows.append((date, subject(entry), entry, label, fixes))
     rows.sort(key=lambda row: subject_order(row[1]))
     rows.sort(key=lambda row: row[0], reverse=True)
-    months = Counter(date[:7] for date, _, _, _, _, fixes in rows if fixes)
+    months = Counter(date[:7] for date, _, _, _, fixes in rows if fixes)
     count = sum(months.values())
-    projects = len({ref_parts(key)[0] for _, key, _, _, _, fixes in rows if fixes})
+    projects = len({ref_parts(key)[0] for _, key, _, _, fixes in rows if fixes})
     profile = f"[@{config['user']}](https://github.com/{config['user']})"
     fix_word = "fix" if count == 1 else "fixes"
     project_word = "project" if projects == 1 else "projects"
@@ -53,7 +53,7 @@ def render(config, state):
         out.append("No curated entries yet. Discover contributions, then record the defect each change addressed.")
     else:
         out += ["| Date | Project | Problem | Fix | Test |", "| --- | --- | --- | --- | --- |"]
-        for date, key, e, label, _, fixes in rows:
+        for date, key, e, label, fixes in rows:
             repo, _, _ = ref_parts(key)
             named_link = f"[{plain(e['title'])}]({url(key)})"
             fix_cell = ", ".join(link(k, repo) for k in fixes) if fixes else label
@@ -65,7 +65,7 @@ def render(config, state):
             shown_date = date.replace("-", "‑")
             out.append(f"| {shown_date} | {plain(project)} | {named_link} | {fix_cell} | {test_cell} |")
         out += ["", "<details>", "<summary>Show source links and notes</summary>", ""]
-    for date, key, e, label, proof, _ in rows:
+    for date, key, e, label, _ in rows:
         repo, _, _ = ref_parts(key)
         issue_state = state["items"][key]["state"] if "issue" in e else None
         out += [f"### {plain(e['title'])}", "", f"**{label}** · {date} UTC" + (f" · Issue {issue_state}" if issue_state else " · No linked issue")]
@@ -107,10 +107,6 @@ def render(config, state):
             out.append(f"- Linked test for {link(changed, repo)}: [{plain(path)}]({href}) (source only; not a test run).")
         if stale:
             out.append("- A test link was withheld because the credited change no longer matches its saved source.")
-        if proof:
-            endpoint = url(key) + "#issuecomment-" + str(proof["issue_comment_id"])
-            out.append(f"- Verification attested by a distinct GitHub account, [@{proof['reviewer']}]({endpoint}) for revision "
-                       f"{proof['revision'][:12]}. FixLog did not witness or rerun the check.")
         if issue_state and issue_state != "closed":
             out.append("- The issue is open; an integrated change does not establish final resolution.")
         out.append("")

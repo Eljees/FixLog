@@ -123,7 +123,7 @@
 
 ## How the journal works
 
-FixLog records a bug automatically if GitHub identifies exactly which public change closed it. Other possible links stay in review. The generated README shows direct links to qualifying fixes; expand the evidence section for notes, extra sources and any reported verification. After three recorded months, bars below the table count each record once at its latest qualifying UTC date. Edit `fixlog.json`, not the generated Markdown or observations.
+FixLog records a bug automatically if GitHub identifies exactly which public change closed it. Other possible links stay in review. The generated README shows direct links to qualifying fixes; expand the evidence section for notes and extra sources. After three recorded months, bars below the table count each record once at its latest qualifying UTC date. Edit `fixlog.json`, not the generated Markdown or observations.
 
 An optional `--since YYYY-MM-DD` gives an inclusive UTC discovery date: issue creation, PR last update, or commit author date. GitHub search covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. A PR's update alone says nothing about whether it fixed a bug. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If another account reuses the login, sync refuses to attach the previous history to it.
 
@@ -205,25 +205,9 @@ fixlog build
 
 Repeat `--test` for more paths. FixLog uses the one credited change in the saved facts, including for automatically linked issues; no commit ID or manual fix relationship is needed. The file and optional positive, inclusive line range are editorial pointers. FixLog checks the path spelling and line-range order; it does not check that the file or those lines exist, and does not run the tests. They are not verification. If the credited change or revision changes, the old links disappear and `fixlog review` names them. Inspect the new source and pass only the paths you wish to attach there. FixLog never moves the remaining paths to the new revision for you.
 
-### Independent verification
+### Upgrading an older journal
 
-A file named “test” or a green PR badge is not independent evidence. Optional attestation: a different named GitHub user posts this exact line as the **entire public comment on the defect issue**, after independently checking the named revision:
-
-```text
-FixLog verified: example/project#42 example/project!51 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-```
-
-The entry can then include:
-
-```json
-"verification": {
-  "implementation": "example/project!51",
-  "issue_comment_id": 12345678,
-  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-}
-```
-
-FixLog checks comment identity and author, the exact subject and revision, and that a full credited implementation is current and the issue closed. This is linked *human-reported verification*, not a test run by FixLog or proof that two accounts are independently controlled. Without it, verification is “not established.” No one needs to post a comment to record ordinary contribution history.
+A linked test points to source; it does not replace a statement by another person. FixLog no longer collects independent attestations. An older empty `verified` field is accepted and dropped by the next successful sync. If your existing journal requests an attestation or retains one in its snapshot, upgrading stops without writing. Keep that journal on its previous revision for its original evidence; FixLog revision `37a9be35461845ddcb536ea714337e5b6009a50b` still supports attestations. To switch, first archive the journal, then use a separate copy with the old verification requests removed; do not copy the old generated records or README. Sync that new journal and review it before replacing anything. Never relabel old statements as executed tests.
 
 ## Rebuild and review
 

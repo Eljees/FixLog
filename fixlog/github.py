@@ -243,25 +243,6 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
             "sha": ident}
 
 
-def attestation(api, entry, uid, items):
-    v = entry["verification"]
-    r, _, n = ref_parts(entry["issue"])
-    comment_id = v["issue_comment_id"]
-    obj, _ = api.get(f"/repos/{r}/issues/comments/{comment_id}")
-    expected = url(entry["issue"]) + f"#issuecomment-{comment_id}"
-    need(obj.get("id") == comment_id and obj.get("html_url", "").lower() == expected
-         and obj.get("issue_url", "").lower() == f"https://api.github.com/repos/{r}/issues/{n}",
-         "Verification comment belongs to another issue.")
-    who = actor(obj)
-    who_id = author_id(obj)
-    marker = f"FixLog verified: {entry['issue']} {v['implementation']} {v['revision']}"
-    if (who and login(who) and who_id is not None and who_id != uid and obj["user"].get("type") == "User"
-            and isinstance(obj.get("body"), str) and obj["body"].strip() == marker
-            and items[v["implementation"]].get("sha") == v["revision"]):
-        return {**v, "reviewer": who, "reviewer_id": who_id}
-    return None
-
-
 def collect(api, config, previous=None):
     """Build the entire next snapshot in memory; an incomplete source is not a deletion signal."""
     user = config["user"]
@@ -271,7 +252,7 @@ def collect(api, config, previous=None):
     repos = config["repositories"]
     # Authorization credentials, if present, are never used to decide that a source is public.
     metadata = {r: public_repo(api, r) for r in sorted(repos)}
-    next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": [], "verified": {}}
+    next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
     found = set()
     hints, references = {}, {}
     known = previous.get("repos", {})
@@ -311,11 +292,6 @@ def collect(api, config, previous=None):
     for key in ("auto", "suggestions"):
         if not next_state[key]:
             del next_state[key]
-    for e in selected:
-        if e.get("verification"):
-            proof = attestation(api, e, uid, next_state["items"])
-            if proof:
-                next_state["verified"][e["issue"]] = proof
     for r, original in metadata.items():
         current = public_repo(api, r)
         if r in tips:

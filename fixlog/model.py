@@ -168,6 +168,10 @@ def review_suggestions(config, state):
             if s["issue"] not in visible_subjects and s["issue"] not in excluded and s["ref"] not in excluded]
 
 
+RETIRED_ATTESTATIONS = ("This journal uses retired independent attestations. No files were changed. "
+                        "Keep the old journal and tool, or see the migration note in GUIDE.md.")
+
+
 def configuration(c):
     keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels"))
     labels = c.get("bug_labels", ["bug"])
@@ -187,8 +191,9 @@ def configuration(c):
     need(isinstance(entries, list), "Entries must be an array.")
     seen = set()
     for entry in entries:
+        need(not isinstance(entry, dict) or "verification" not in entry, RETIRED_ATTESTATIONS)
         keys(entry, ("title", "implementations"),
-             ("issue", "change", "description", "category", "featured", "verification", "regression_tests", "tests", "test_source"))
+             ("issue", "change", "description", "category", "featured", "regression_tests", "tests", "test_source"))
         need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
         key = scoped(subject(entry), repos, "#" if "issue" in entry else "!@")
         need(key not in seen, "Duplicate defect.")
@@ -219,13 +224,6 @@ def configuration(c):
         need(len(set(sources)) == len(sources), "Duplicate test source.")
         for change, _, _ in sources:
             scoped(change, repos, "!@")
-        if "verification" in entry:
-            need("issue" in entry, "Public issue attestation requires an issue record.")
-            v = entry["verification"]
-            keys(v, ("implementation", "issue_comment_id", "revision"))
-            need(v["implementation"] in used and type(v["issue_comment_id"]) is int and v["issue_comment_id"] > 0
-                 and isinstance(v["revision"], str) and SHA.fullmatch(v["revision"]),
-                 "Verification must identify a linked change, its revision and a public issue comment.")
     return c
 
 
@@ -234,7 +232,7 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions", "checked", "counted"))
+    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted"))
     need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
@@ -270,17 +268,7 @@ def validate_state(c, s, *, allow_unpinned=False):
         counted = s["counted"]
         need(isinstance(counted, list) and all(isinstance(k, str) and k in s["items"] for k in counted)
              and counted == sorted(set(counted)), "Invalid saved list of counted records.")
-    need(isinstance(s["verified"], dict), "Invalid verification records.")
-    for k, v in s["verified"].items():
-        scoped(k, s["repos"], "#")
-        keys(v, ("implementation", "revision", "reviewer", "issue_comment_id"), ("reviewer_id",))
-        if not allow_unpinned or "reviewer_id" in v:
-            need(type(v.get("reviewer_id")) is int and v["reviewer_id"] > 0 and v["reviewer_id"] != uid,
-                 "Verification must be attributed to a distinct account identity.")
-        scoped(v["implementation"], s["repos"], "!@")
-        need(isinstance(v["revision"], str) and SHA.fullmatch(v["revision"])
-             and login(v["reviewer"])
-             and type(v["issue_comment_id"]) is int and v["issue_comment_id"] > 0, "Invalid verification record.")
+    need("verified" not in s or s["verified"] == {}, RETIRED_ATTESTATIONS)
     auto = s.get("auto", {})
     suggestions = s.get("suggestions", [])
     need(isinstance(auto, dict) and isinstance(suggestions, list), "Malformed discovery records.")
@@ -362,21 +350,11 @@ def qualifying_changes(entry, state):
 
 
 def status(entry, state):
-    """Return the strongest attributable contribution, its attestation, and date."""
+    """Return the strongest attributable contribution and its date."""
     anchor = subject(entry)
     case = state["items"].get(anchor)
     need(case is not None, "Missing refreshed subject; run sync.")
     choices = [(0, "Reported" if "issue" in entry and case["own"] else "No attributable implementation", case["date"])]
-    okay = set()
-    for rank, label, key, row in implementation_choices(entry, state):
-        choices.append((rank, label, row["date"]))
-        if rank == CURRENT_CREDIT:
-            okay.add((key, row.get("sha")))
+    choices.extend((rank, label, row["date"]) for rank, label, _, row in implementation_choices(entry, state))
     _, label, date = max(choices, key=lambda q: (q[0], q[2], q[1]))
-    att = None
-    requested = entry.get("verification")
-    obs = state.get("verified", {}).get(anchor)
-    if requested and obs and all(obs.get(k) == v for k, v in requested.items()):
-        if (obs["implementation"], obs["revision"]) in okay and case["state"] == "closed":
-            att = obs
-    return label, att, date
+    return label, date
