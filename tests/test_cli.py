@@ -601,6 +601,14 @@ class Run(unittest.TestCase):
                 saved = json.loads((folder/"fixlog.json").read_text())
                 self.assertEqual((saved["user"], saved["repositories"]), ("octo", ["octo/tool"]))
 
+    def test_init_keeps_the_rules_for_logins_and_repository_names_apart(self):
+        # Only a login is written with @, and only a repository's address ends in .git.
+        for n, (user, repo) in enumerate((("octo.git", "octo/tool"), ("octo", "@octo/tool"))):
+            with self.subTest(user=user, repo=repo):
+                folder = self.root/f"refused-{n}"
+                self.cli("--root", str(folder), "init", "--user", user, "--repo", repo, rc=2)
+                self.assertFalse((folder/"fixlog.json").exists())
+
     def test_init_without_a_repository_says_how_to_add_one(self):
         words = "No repository is tracked yet"
         self.assertIn(words, self.cli("--root", str(self.root/"none"), "init", "--user", "octo"))
