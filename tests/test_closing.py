@@ -133,8 +133,10 @@ class Closure(unittest.TestCase):
         u = f"https://github.com/{REPO}/issues/4"
         self.assertIn("Added: "+u, self.cli("sync"))
         self.assertNotIn("Added:", self.cli("sync"))
+        self.cli("add", REPO+"#4", "--title", "Editorial change only")
+        self.assertEqual(self.cli("sync", "--changes-only"), "")
         self.api.issues[4].update(state="open", closed_at=None)
-        self.assertIn("No longer counted: "+u, self.cli("sync"))
+        self.assertEqual(self.cli("sync", "--changes-only").splitlines(), ["No longer counted: "+u])
         self.assertNotIn("No longer counted:", self.cli("sync"))
         # A manually attributed fix remains credited even when its issue is open.
         self.cli("add", REPO+"#4", "--title", "My checked title", "--full", REPO+"!9")

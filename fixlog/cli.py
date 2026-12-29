@@ -201,11 +201,14 @@ def run(args, api=None):
     if args.command != "sync":
         print("Built README from saved observations.")
     elif state is old:
-        print("Checked GitHub; the saved observations did not change.")
+        if not args.changes_only:
+            print("Checked GitHub; the saved observations did not change.")
     else:
-        print("Updated the public records and README.")
+        if not args.changes_only:
+            print("Updated the public records and README.")
         if old is not None and "counted" not in old:
-            print("Recorded the starting list of counted records; earlier membership was not saved.")
+            print("Recorded the starting list of counted records; earlier membership was not saved.",
+                  file=sys.stderr if args.changes_only else sys.stdout)
         else:
             former = set(old["counted"]) if old is not None else set()
             current = set(state["counted"])
@@ -243,7 +246,9 @@ def main(argv=None):
     review.add_argument("--all", action="store_true", help="also list all uncurated public IDs")
     for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
                       ("check", "validate records and generated README offline")]:
-        commands.add_parser(cmd, help=desc)
+        command = commands.add_parser(cmd, help=desc)
+        if cmd == "sync":
+            command.add_argument("--changes-only", action="store_true", help="print only records added or removed")
     try:
         return run(parser.parse_args(argv))
     except Problem as exc:
