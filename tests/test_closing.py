@@ -7,9 +7,11 @@ import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from fixlog.closing import hinted_issues
+from fixlog.github import GitHub
 from fixlog.model import Problem
 from tests import test_cli as fixture
 from tests.test_cli import API, DATE, REPO, SHA
@@ -202,6 +204,46 @@ class Closure(unittest.TestCase):
         self.cli("sync")
         self.assertNotIn("auto", json.loads(self.outputs()[0]))
         self.assertNotIn(b"**Merged**", self.outputs()[1])
+
+    def fail_issue_read(self, code):
+        path = f"/repos/{REPO}/issues/4"
+        api = self.api.get
+        transport = GitHub()
+        failure = HTTPError("https://api.github.com" + path, code, "service response", {}, None)
+        def get(request, **kwargs):
+            if request != path:
+                return api(request, **kwargs)
+            with patch.object(transport._client, "open", side_effect=failure) as read:
+                try:
+                    return transport.get(request, **kwargs)
+                finally:
+                    self.assertEqual(read.call_count, 1)
+        return patch.object(self.api, "get", side_effect=get)
+
+    def test_unavailable_hint_is_not_an_authoritative_read_failure(self):
+        for code in (301, 404, 410):
+            with self.subTest(code=code), self.fail_issue_read(code):
+                self.cli("sync")
+                self.cli("check")
+                self.assertNotIn("auto", json.loads(self.outputs()[0]))
+                self.assertNotIn("Suggested public links", self.cli("review"))
+        before = self.outputs()
+        with self.fail_issue_read(403):
+            self.assertIn(f"HTTP 403 for {REPO}/issues/4", self.cli("sync", rc=2))
+        self.assertEqual(before, self.outputs())
+
+    def test_unavailable_known_issue_or_forbidden_read_preserves_the_snapshot(self):
+        for curated in (False, True):
+            self.config["entries"] = [self.entry] if curated else []
+            self.save()
+            self.cli("sync")
+            before = self.outputs()
+            for code in (301, 404, 410, 403):
+                with self.subTest(code=code, curated=curated), self.fail_issue_read(code):
+                    error = self.cli("sync", rc=2)
+                    self.assertIn(f"HTTP {code}", error)
+                    self.assertIn(f"{REPO}/issues/4", error)
+                    self.assertEqual(before, self.outputs())
 
     def test_hint_parser_does_not_treat_references_and_partial_prose_as_full(self):
         self.assertEqual(hinted_issues(REPO, "Fixes #4.\nCloses https://github.com/"+REPO+"/issues/5"),

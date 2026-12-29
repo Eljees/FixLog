@@ -449,6 +449,16 @@ class Run(unittest.TestCase):
                 self.cli("sync", rc=2)
                 self.assertEqual(before, self.outputs())
 
+    def test_transport_failure_identifies_scoped_object_without_disclosing_url_query(self):
+        transport = GitHub()
+        path = "/search/issues?q=repo%3Aocto%2Fproject&example=omit-this-query-value"
+        with patch.object(transport._client, "open", side_effect=OSError("omit-this-cause")):
+            with self.assertRaises(Problem) as caught:
+                transport.get(path)
+        error = str(caught.exception)
+        self.assertIn("octo/project", error)
+        self.assertNotIn("omit-this", error)
+
     def test_init_refuses_overwrite(self):
         self.cli("init", "--user", "octo", rc=2)
         self.assertTrue((self.root/"fixlog.json").exists())

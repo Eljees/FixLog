@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 from .closing import MissingArtifact, discover_links, hinted_issues
-from .model import Problem, SHA, login, need, ref_parts, subject, text_value, url
+from .model import Problem, SHA, login, need, ref_parts, repo, subject, text_value, url
 
 
 def utc_moment(value):
@@ -31,12 +31,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def read_subject(path):
+    """Name the public repository or artifact without printing query strings or server prose."""
+    endpoint, _, query = path.partition("?")
+    if endpoint.startswith("/repos/"):
+        parts = endpoint.split("/", 4)
+        scope = "/".join(parts[2:4])
+        if repo(scope):
+            tail = parts[4] if len(parts) > 4 else ""
+            if re.fullmatch(r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40})", tail):
+                return f"{scope}/{tail}"
+            return scope
+    if endpoint in ("/search/issues", "/search/commits"):
+        terms = urllib.parse.parse_qs(query).get("q", [""])[0].split()
+        for term in terms:
+            if term.startswith("repo:") and repo(term[5:]):
+                return term[5:]
+    if endpoint.startswith("/users/") and login(endpoint[7:]):
+        return f"account @{endpoint[7:]}"
+    return "the requested public object"
+
+
 class GitHub:
     def __init__(self):
         self._client = urllib.request.build_opener(NoRedirect())
 
     def get(self, path, *, public_probe=False):
         need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
+        where = read_subject(path)
         headers = {"User-Agent": "FixLog/0.1", "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28"}
         token = os.getenv("FIXLOG_GITHUB_TOKEN")
@@ -46,16 +68,19 @@ class GitHub:
             req = urllib.request.Request("https://api.github.com" + path, headers=headers)
             with self._client.open(req, timeout=30) as resp:
                 data = resp.read(16 * 1024 * 1024 + 1)
-                need(len(data) <= 16 * 1024 * 1024, "GitHub response too large; nothing was published.")
+                need(len(data) <= 16 * 1024 * 1024, f"GitHub response too large for {where}; nothing was published.")
                 nxt = any(re.search(r';\s*rel="next"(?:;|$)', part.strip())
                           for part in resp.headers.get("Link", "").split(","))
                 return json.loads(data), nxt
         except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                raise MissingArtifact("GitHub returned HTTP 404 for a public artifact.") from None
-            raise Problem(f"GitHub returned HTTP {exc.code}; check public access, rate limit or configuration.") from None
+            message = f"GitHub returned HTTP {exc.code} for {where}"
+            if exc.code in (301, 404, 410):
+                raise MissingArtifact(message + ".") from None
+            raise Problem(message + "; check public access, rate limit or configuration.") from None
+        except Problem:
+            raise
         except (OSError, ValueError, http.client.HTTPException) as exc:
-            raise Problem("Unable to read a complete GitHub response.") from exc
+            raise Problem(f"Unable to read a complete GitHub response for {where}.") from exc
 
 
 def public_repo(api, r):
