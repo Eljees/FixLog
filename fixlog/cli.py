@@ -77,11 +77,14 @@ def utc_today():
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-def recorded_facts(state, unlinked=True):
-    """Ignore the check date and position of existing tips, but not first observations; unlinked IDs only if asked."""
+def snapshot_facts_to_compare(state, include_candidates=True):
+    """The part of a snapshot that has to differ before a refresh saves a new one.
+
+    The check date and the position of a known default branch are left out. The list of candidates is optional.
+    """
     return {
         **{name: value for name, value in state.items()
-           if name != "checked" and (unlinked or name != "candidates")},
+           if name != "checked" and (include_candidates or name != "candidates")},
         "repos": {name: {key: True if key == "default_tip" else value for key, value in meta.items()}
                   for name, meta in state["repos"].items()},
     }
@@ -215,7 +218,8 @@ def run(args, api=None):
             state["checked"] = utc_today()
             validate_state(c, state)
             if (old is not None and old.get("checked", "")[:7] == state["checked"][:7]
-                    and recorded_facts(old, not args.changes_only) == recorded_facts(state, not args.changes_only)):
+                    and snapshot_facts_to_compare(old, not args.changes_only)
+                    == snapshot_facts_to_compare(state, not args.changes_only)):
                 state = old
         else:
             state = validate_state(c, read_saved_snapshot(state_path))

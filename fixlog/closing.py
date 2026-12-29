@@ -3,7 +3,7 @@
 from collections import defaultdict
 import re
 
-from .model import Problem, REPO, SHA, bug_labels, decides, need, ref_parts, subject, url
+from .model import Problem, REPO, SHA, bug_labels, has_fix_link, need, ref_parts, subject, url
 
 HINT = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
@@ -13,7 +13,7 @@ HINT = re.compile(
 )
 
 # One sync judges at most this many links that it hasn't recorded before.
-NEW_LINKS = 200
+MAX_NEW_LINKS_PER_SYNC = 200
 NUMBER = r"[1-9][0-9]*"
 REFS = re.compile(rf"(?im)^refs?\s+(#{NUMBER}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{NUMBER})*)(?=[.;\s]|$)")
 PARTIAL_LINK = re.compile(
@@ -89,15 +89,20 @@ def issue_timeline(api, issue, utc_moment):
     return finalists[0], [at for at, _ in events.values() if at != latest], evidence
 
 
-def same_closing(at, closed_at):
-    """GitHub stamps an issue and its closing event separately, often a second apart."""
-    return abs((at - closed_at).total_seconds()) <= 5
+def within_closing_time_tolerance(event_time, issue_closed_at):
+    """Whether two times are at most five seconds apart: GitHub stamps an issue and its closing event separately.
+
+    Times this close don't show that the event closed the issue. That comes from issue_timeline: it reads the
+    issue's own events and returns the latest close only when no other close or reopening is as late or later.
+    """
+    return abs((event_time - issue_closed_at).total_seconds()) <= 5
 
 
-def exact_close(repo, close, closed_at):
-    at, event = close
+def closing_commit_sha(repo, latest_close, issue_closed_at):
+    """The commit in this repository that the latest closing event names, if its time fits the issue's."""
+    event_time, event = latest_close
     sha = event.get("commit_id")
-    if (same_closing(at, closed_at) and isinstance(sha, str) and SHA.fullmatch(sha)
+    if (within_closing_time_tolerance(event_time, issue_closed_at) and isinstance(sha, str) and SHA.fullmatch(sha)
             and str(event.get("commit_url")).lower() == f"https://api.github.com/repos/{repo}/commits/{sha}"):
         return sha
     return None
@@ -178,105 +183,116 @@ def maintainer_receipts(issue, ref, row, pull, events, reports):
             and receipt_matches(item.get("body"), ref, pull["branch"], sha)]
 
 
-def discover_links(api, config, state, previous, hints, references, observe, issues, pulls, utc_moment):
-    """Share the issue read; exact GitHub closure wins over a maintainer report."""
-    exclude = set(config["exclude"])
-    manual = {subject(e) for e in config["entries"] if decides(e)}
-    # What the user said about one change stands for that change only.
-    judged = {(subject(e), link["ref"]) for e in config["entries"] for link in e["implementations"]}
-    allowed = bug_labels(config)
+def discover_links(api, config, state, previous, closing_mentions, other_mentions, observe, issues, pulls, utc_moment):
+    """Credit closed issues to the change that closed them, and list the other linked pairs as suggestions.
+
+    closing_mentions maps a change to the issues its text says it closes; other_mentions, to those after "Refs".
+    GitHub's own closing event wins over the owner's report in a comment.
+    """
+    excluded_refs = set(config["exclude"])
+    manually_decided_subjects = {subject(e) for e in config["entries"] if has_fix_link(e)}
+    # Pairs the user linked, as a fix or as a reference. Another change can still be credited for the same issue.
+    manually_classified_links = {(subject(e), link["ref"]) for e in config["entries"] for link in e["implementations"]}
+    allowed_bug_labels = bug_labels(config)
     # Earlier credit is a reason to reobserve, not permission to keep it.
-    old = previous.get("auto", {})
-    for issue, row in old.items():
+    previous_credits = previous.get("auto", {})
+    for issue, credit in previous_credits.items():
         if ref_parts(issue)[0] in state["repos"]:
-            source = references if "comment_id" in row else hints
-            source.setdefault(row["ref"], set()).add(issue)
-    by_issue = defaultdict(dict)
-    for source, exact in ((references, False), (hints, True)):
-        for ref, targets in source.items():
-            for issue in targets:
-                if issue not in exclude and ref not in exclude and issue not in manual and (issue, ref) not in judged:
-                    by_issue[issue][ref] = exact
-    recorded = {(issue, row["ref"]) for issue, row in old.items()}
-    need(sum((issue, ref) not in recorded for issue, refs in by_issue.items() for ref in refs) <= NEW_LINKS,
+            mentions = other_mentions if "comment_id" in credit else closing_mentions
+            mentions.setdefault(credit["ref"], set()).add(issue)
+    mentions_by_issue = defaultdict(dict)
+    for mentions, says_it_closes in ((other_mentions, False), (closing_mentions, True)):
+        for ref, mentioned_issues in mentions.items():
+            for issue in mentioned_issues:
+                if (issue not in excluded_refs and ref not in excluded_refs and issue not in manually_decided_subjects
+                        and (issue, ref) not in manually_classified_links):
+                    mentions_by_issue[issue][ref] = says_it_closes
+    previously_credited_links = {(issue, credit["ref"]) for issue, credit in previous_credits.items()}
+    need(sum((issue, ref) not in previously_credited_links
+             for issue, refs in mentions_by_issue.items() for ref in refs) <= MAX_NEW_LINKS_PER_SYNC,
          "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.")
 
     def observe_change(issue, ref):
         try:
             return observe(ref)
         except MissingArtifact:
-            if issue in old and old[issue]["ref"] == ref:
+            if issue in previous_credits and previous_credits[issue]["ref"] == ref:
                 raise
             return None
 
-    for issue, refs in sorted(by_issue.items()):
+    for issue, refs in sorted(mentions_by_issue.items()):
         try:
             issue_row = observe(issue, optional=True)
         except MissingArtifact:
-            if issue in old:
+            if issue in previous_credits:
                 raise
             continue
         if issue_row is None:
-            need(issue not in old, "A previously linked subject is no longer an issue; review before refreshing.")
+            need(issue not in previous_credits,
+                 "A previously linked subject is no longer an issue; review before refreshing.")
             continue
-        info = issues[issue]
-        views = [{"issue": issue, "ref": ref} for ref in sorted(refs)]
-        labels = sorted(info["labels"] & allowed)
+        issue_details = issues[issue]
+        suggested_links = [{"issue": issue, "ref": ref} for ref in sorted(refs)]
+        matching_labels = sorted(issue_details["labels"] & allowed_bug_labels)
         repo, _, _ = ref_parts(issue)
-        exact_refs = [ref for ref in sorted(refs) if refs[ref] and labels]
-        report_refs = [ref for ref in sorted(refs) if ref_parts(ref)[1] == "!"] if (
-            allowed and (labels or not info["labels"])) else []
-        if (issue_row["state"] != "closed" or info["reason"] != "completed" or state["repos"][repo]["fork"]
-                or not (exact_refs or report_refs)):
-            state["suggestions"].extend(views)
+        closing_refs = [ref for ref in sorted(refs) if refs[ref] and matching_labels]
+        reportable_pulls = [ref for ref in sorted(refs) if ref_parts(ref)[1] == "!"] if (
+            allowed_bug_labels and (matching_labels or not issue_details["labels"])) else []
+        if (issue_row["state"] != "closed" or issue_details["reason"] != "completed" or state["repos"][repo]["fork"]
+                or not (closing_refs or reportable_pulls)):
+            state["suggestions"].extend(suggested_links)
             continue
 
         timeline = issue_timeline(api, issue, utc_moment)
-        close, _, _ = timeline
-        result = None
-        if close:
-            closed_at = utc_moment(info["closed_at"])
-            revision = exact_close(repo, close, closed_at)
-            if revision and exact_refs:
-                choices = []
-                for ref in exact_refs:
-                    row = observe_change(issue, ref)
-                    if row and row["own"] and row["state"] in ("merged-default", "default") and row.get("sha") == revision:
-                        choices.append(ref)
-                pr_refs = [ref for ref in choices if ref_parts(ref)[1] == "!"]
-                commits = [ref for ref in choices if ref_parts(ref)[1] == "@"]
+        latest_close, _, _ = timeline
+        new_credit = None
+        if latest_close:
+            issue_closed_at = utc_moment(issue_details["closed_at"])
+            closing_sha = closing_commit_sha(repo, latest_close, issue_closed_at)
+            if closing_sha and closing_refs:
+                matching_changes = []
+                for ref in closing_refs:
+                    change_row = observe_change(issue, ref)
+                    if (change_row and change_row["own"] and change_row["state"] in ("merged-default", "default")
+                            and change_row.get("sha") == closing_sha):
+                        matching_changes.append(ref)
+                matching_pulls = [ref for ref in matching_changes if ref_parts(ref)[1] == "!"]
+                matching_commits = [ref for ref in matching_changes if ref_parts(ref)[1] == "@"]
                 # Prefer a unique attributed PR over duplicate credit for the same commit.
-                pick = pr_refs[0] if len(pr_refs) == 1 else (commits[0] if len(commits) == 1 else None)
-                if pick is not None:
-                    result = {"ref": pick, "revision": revision, "event_id": close[1]["id"], "bug_label": labels[0]}
-            actor = close[1].get("actor")
-            if (result is None and report_refs and isinstance(actor, dict) and actor.get("id") == state["user_id"]
-                    and close[1].get("commit_id") is None and close[1].get("commit_url") is None):
-                events = timeline[2]
-                comments = owner_comments(issue, timeline, closed_at, state["user_id"], utc_moment)
-                pairs = {}
+                credited_ref = matching_pulls[0] if len(matching_pulls) == 1 else (
+                    matching_commits[0] if len(matching_commits) == 1 else None)
+                if credited_ref is not None:
+                    new_credit = {"ref": credited_ref, "revision": closing_sha, "event_id": latest_close[1]["id"],
+                                  "bug_label": matching_labels[0]}
+            closer = latest_close[1].get("actor")
+            if (new_credit is None and reportable_pulls and isinstance(closer, dict)
+                    and closer.get("id") == state["user_id"] and latest_close[1].get("commit_id") is None
+                    and latest_close[1].get("commit_url") is None):
+                other_events = timeline[2]
+                comments = owner_comments(issue, timeline, issue_closed_at, state["user_id"], utc_moment)
+                receipts_by_pull = {}
                 if comments:
-                    for ref in report_refs:
-                        if not any(same_pull(event, ref, state["repos"][repo]["id"]) for event in events):
+                    for ref in reportable_pulls:
+                        if not any(same_pull(event, ref, state["repos"][repo]["id"]) for event in other_events):
                             continue
-                        row = observe_change(issue, ref)
-                        if row and ref in pulls:
-                            good = maintainer_receipts(issue, ref, row, pulls[ref], events, comments)
-                            if good:
-                                pairs[ref] = good
-                if len(pairs) == 1:
-                    ref, good = next(iter(pairs.items()))
-                    newest = max(when for when, _ in comments)
-                    final_ids = {item["id"] for when, item in comments if when == newest}
-                    matched = {key for when, key in good if when == newest}
-                    if matched == final_ids:
-                        result = {"ref": ref, "revision": observe(ref)["sha"],
-                                  "event_id": close[1]["id"], "comment_id": min(matched)}
+                        change_row = observe_change(issue, ref)
+                        if change_row and ref in pulls:
+                            receipts = maintainer_receipts(issue, ref, change_row, pulls[ref], other_events, comments)
+                            if receipts:
+                                receipts_by_pull[ref] = receipts
+                if len(receipts_by_pull) == 1:
+                    ref, receipts = next(iter(receipts_by_pull.items()))
+                    newest_comment_time = max(when for when, _ in comments)
+                    newest_comment_ids = {item["id"] for when, item in comments if when == newest_comment_time}
+                    matching_comment_ids = {key for when, key in receipts if when == newest_comment_time}
+                    if matching_comment_ids == newest_comment_ids:
+                        new_credit = {"ref": ref, "revision": observe(ref)["sha"],
+                                      "event_id": latest_close[1]["id"], "comment_id": min(matching_comment_ids)}
 
 
-        if result is None:
-            state["suggestions"].extend(views)
+        if new_credit is None:
+            state["suggestions"].extend(suggested_links)
         else:
             state["items"][issue] = issue_row
-            state["items"][result["ref"]] = observe(result["ref"])
-            state["auto"][issue] = result
+            state["items"][new_credit["ref"]] = observe(new_credit["ref"])
+            state["auto"][issue] = new_credit

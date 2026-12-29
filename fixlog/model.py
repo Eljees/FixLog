@@ -72,8 +72,8 @@ def subject(entry):
     return entry["issue"] if "issue" in entry else entry["change"]
 
 
-def decides(entry):
-    """A full or partial link settles an entry by hand; a reference is only extra evidence."""
+def has_fix_link(entry):
+    """Whether the entry links a change as a full or partial fix; a reference is only extra evidence."""
     return any(link["relation"] != "reference" for link in entry["implementations"])
 
 
@@ -91,28 +91,28 @@ def test_path(value):
 
 
 def test_sources(entry):
-    """Yield exact editorial bindings, including the earlier four-field format."""
+    """Yield the change, revision and path of each linked test, also from the earlier regression_tests format."""
     if "tests" in entry or "test_source" in entry:
-        binding = entry.get("test_source")
-        keys(binding, ("change", "revision"))
-        change, sha = binding["change"], binding["revision"]
+        test_source = entry.get("test_source")
+        keys(test_source, ("change", "revision"))
+        change, sha = test_source["change"], test_source["revision"]
         need(ref_parts(change)[1] in "!@" and isinstance(sha, str) and SHA.fullmatch(sha),
              "Test paths need the exact credited change and revision.")
         tests = entry.get("tests")
         need(isinstance(tests, list) and tests, "Supply at least one test path.")
         for value in tests:
             yield change, sha, test_path(value)
-    old = entry.get("regression_tests", [])
-    need(isinstance(old, list), "Regression sources must be an array.")
-    linked = {item["ref"] for item in entry["implementations"]}
-    for source in old:
-        keys(source, ("implementation", "revision", "path"), ("lines",))
-        change, sha, path = (source[k] for k in ("implementation", "revision", "path"))
-        need(isinstance(change, str) and change in linked and isinstance(sha, str) and SHA.fullmatch(sha),
+    legacy_sources = entry.get("regression_tests", [])
+    need(isinstance(legacy_sources, list), "Regression sources must be an array.")
+    linked_changes = {item["ref"] for item in entry["implementations"]}
+    for legacy_source in legacy_sources:
+        keys(legacy_source, ("implementation", "revision", "path"), ("lines",))
+        change, sha, path = (legacy_source[k] for k in ("implementation", "revision", "path"))
+        need(isinstance(change, str) and change in linked_changes and isinstance(sha, str) and SHA.fullmatch(sha),
              "The existing source must name a linked implementation and full revision.")
         need(isinstance(path, str) and "#" not in path, "Use a test file path.")
-        if "lines" in source:
-            lines = source["lines"]
+        if "lines" in legacy_source:
+            lines = legacy_source["lines"]
             need(isinstance(lines, list) and len(lines) == 2 and all(type(n) is int for n in lines),
                  "Use an inclusive range of two positive source line numbers.")
             path += f"#L{lines[0]}-L{lines[1]}"
@@ -138,35 +138,37 @@ def bug_labels(config):
 
 
 def journal_entries(config, state):
-    """Editorial text and explicit implementation decisions have separate precedence."""
-    excluded = set(config["exclude"])
-    labels = bug_labels(config)
-    automatic = {}
-    for issue, observed in state.get("auto", {}).items():
-        if issue in excluded or observed["ref"] in excluded:
+    """Yield the user's entries, with the automatic credit added where they linked no fix, then the automatic entries."""
+    excluded_refs = set(config["exclude"])
+    allowed_bug_labels = bug_labels(config)
+    automatic_entries = {}
+    for issue, credit in state.get("auto", {}).items():
+        if issue in excluded_refs or credit["ref"] in excluded_refs:
             continue
         _, _, number = ref_parts(issue)
-        if "comment_id" in observed and labels:
-            evidence = {"maintainer_record": observed["comment_id"]}
+        if "comment_id" in credit and allowed_bug_labels:
+            evidence_fields = {"maintainer_record": credit["comment_id"]}
             relation = "maintainer-link"
-        elif observed.get("bug_label") in labels:
-            evidence = {"closing_record": observed["event_id"], "bug_label": observed["bug_label"]}
+        elif credit.get("bug_label") in allowed_bug_labels:
+            evidence_fields = {"closing_record": credit["event_id"], "bug_label": credit["bug_label"]}
             relation = "closure"
         else:
             continue
-        automatic[issue] = {"issue": issue, "title": f"Public issue #{number}", **evidence,
-                            "implementations": [{"ref": observed["ref"], "relation": relation}]}
+        automatic_entries[issue] = {"issue": issue, "title": f"Public issue #{number}", **evidence_fields,
+                                    "implementations": [{"ref": credit["ref"], "relation": relation}]}
     for entry in config["entries"]:
         key = subject(entry)
-        if key in excluded:
+        if key in excluded_refs:
             continue
-        observed = automatic.pop(key, None)
-        named = {link["ref"] for link in entry["implementations"]}
-        if observed and not decides(entry) and observed["implementations"][0]["ref"] not in named:
-            yield {**observed, **entry, "implementations": observed["implementations"] + entry["implementations"]}
+        automatic_entry = automatic_entries.pop(key, None)
+        manually_linked_changes = {link["ref"] for link in entry["implementations"]}
+        if (automatic_entry and not has_fix_link(entry)
+                and automatic_entry["implementations"][0]["ref"] not in manually_linked_changes):
+            yield {**automatic_entry, **entry,
+                   "implementations": automatic_entry["implementations"] + entry["implementations"]}
         else:
             yield entry
-    yield from automatic.values()
+    yield from automatic_entries.values()
 
 
 def review_suggestions(config, state):
