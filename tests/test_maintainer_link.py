@@ -102,6 +102,14 @@ class MaintainerLinks(unittest.TestCase):
         self.assertEqual(self.api.calls.count((ISSUE_PATH+"/timeline?per_page=100&page=1", False)), 2)
         self.assertEqual(self.api.calls.count((f"/repos/{REPO}/pulls/9", False)), 2)
 
+    def test_a_reference_beside_the_owners_report_keeps_the_count(self):
+        self.api.pulls[11] = dict(self.api.pulls[9], number=11, html_url=BASE+"/pull/11")
+        self.assert_report(self.observe())
+        self.cli("add", ISSUE, "--title", "Real bug", "--reference", REPO+"!11")
+        snapshot = self.observe()
+        self.assert_report(snapshot)
+        self.assertEqual(snapshot["counted"], [ISSUE])
+
     def test_same_headline_and_columns_for_automatic_or_hand_linked_credit(self):
         self.observe()
         head = self.outputs()[1].splitlines()

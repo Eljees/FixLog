@@ -14,7 +14,7 @@ from fixlog.closing import hinted_issues
 from fixlog.github import GitHub
 from fixlog.model import Problem
 from tests import test_cli as fixture
-from tests.test_cli import API, DATE, REPO, SHA
+from tests.test_cli import API, DATE, REPO, SHA, pr
 
 
 class TimelineAPI(API):
@@ -241,6 +241,33 @@ class Closure(unittest.TestCase):
         self.assertNotIn("auto", json.loads(state))
         self.assertIn(b"A chosen title", doc)
         self.assertNotIn(b"GitHub closed the issue with this change", doc)
+
+    def test_a_reference_adds_evidence_and_never_removes_the_count(self):
+        self.api.pulls[11] = pr(11)
+        self.cli("sync")
+        issue = REPO+"#4"
+        self.cli("add", issue, "--title", "Real bug", "--reference", REPO+"!11")
+        self.cli("sync")
+        self.cli("add", issue, "--test", "tests/a.py")
+        for command in ("build", "sync"):
+            self.cli(command)
+            state, doc = self.outputs()
+            self.assertEqual(json.loads(state)["counted"], [issue])
+            self.assertEqual(json.loads(state)["auto"][issue]["ref"], REPO+"!9")
+            self.assertIn(b"GitHub closed the issue with this change", doc)
+            self.assertIn(b"listed by hand as a reference, not a fix", doc)
+            self.assertIn(f"/blob/{SHA}/tests/a.py".encode(), doc)
+        # The user's word on the counted change itself still wins.
+        self.cli("add", issue, "--reference", REPO+"!9")
+        for command in ("build", "sync"):
+            self.cli(command)
+            self.assertNotIn(b"GitHub closed the issue with this change", self.outputs()[1])
+        self.assertEqual(json.loads(self.outputs()[0])["counted"], [])
+
+    def test_review_says_that_a_reference_is_not_counted(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.cli("sync")
+        self.assertIn("use --full", self.cli("review").splitlines()[0])
 
     def test_ineligible_or_ambiguous_closed_issues_stay_out_of_automatic_counts(self):
         original_issue = deepcopy(self.api.issues[4])

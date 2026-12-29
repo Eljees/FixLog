@@ -3,7 +3,7 @@
 from collections import defaultdict
 import re
 
-from .model import Problem, REPO, SHA, bug_labels, need, ref_parts, subject, url
+from .model import Problem, REPO, SHA, bug_labels, decides, need, ref_parts, subject, url
 
 HINT = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
@@ -180,7 +180,9 @@ def maintainer_receipts(issue, ref, row, pull, events, reports):
 def discover_links(api, config, state, previous, hints, references, observe, issues, pulls, utc_moment):
     """Share the issue read; exact GitHub closure wins over a maintainer report."""
     exclude = set(config["exclude"])
-    manual = {subject(e) for e in config["entries"] if e["implementations"]}
+    manual = {subject(e) for e in config["entries"] if decides(e)}
+    # What the user said about one change stands for that change only.
+    judged = {(subject(e), link["ref"]) for e in config["entries"] for link in e["implementations"]}
     allowed = bug_labels(config)
     # Earlier credit is a reason to reobserve, not permission to keep it.
     old = previous.get("auto", {})
@@ -192,7 +194,7 @@ def discover_links(api, config, state, previous, hints, references, observe, iss
     for source, exact in ((references, False), (hints, True)):
         for ref, targets in source.items():
             for issue in targets:
-                if issue not in exclude and ref not in exclude and issue not in manual:
+                if issue not in exclude and ref not in exclude and issue not in manual and (issue, ref) not in judged:
                     by_issue[issue][ref] = exact
     need(sum(map(len, by_issue.values())) <= 200,
          "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.")

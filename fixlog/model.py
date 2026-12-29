@@ -71,6 +71,11 @@ def subject(entry):
     return entry["issue"] if "issue" in entry else entry["change"]
 
 
+def decides(entry):
+    """A full or partial link settles an entry by hand; a reference is only extra evidence."""
+    return any(link["relation"] != "reference" for link in entry["implementations"])
+
+
 def test_path(value):
     need(isinstance(value, str), "Use a repository-relative test path.")
     path, mark, fragment = value.partition("#")
@@ -154,8 +159,9 @@ def journal_entries(config, state):
         if key in excluded:
             continue
         observed = automatic.pop(key, None)
-        if observed and not entry["implementations"]:
-            yield {**observed, **entry, "implementations": observed["implementations"]}
+        named = {link["ref"] for link in entry["implementations"]}
+        if observed and not decides(entry) and observed["implementations"][0]["ref"] not in named:
+            yield {**observed, **entry, "implementations": observed["implementations"] + entry["implementations"]}
         else:
             yield entry
     yield from automatic.values()

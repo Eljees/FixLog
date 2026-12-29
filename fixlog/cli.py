@@ -148,7 +148,8 @@ def run(args, api=None):
                     print(f"Test links need review for {subject(entry)}: {', '.join(stale)}. "
                           "The credited change no longer matches. Check its source before attaching tests again.")
         if suggestions:
-            print("Suggested public links (not confirmed; replace the empty title before running):")
+            print("Suggested public links (not confirmed, and a reference isn't counted). Fill in the empty title, "
+                  "and use --full instead of --reference once you've checked the fix:")
             for row in suggestions:
                 print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
         untitled = [subject(e) for e in journal_entries(c, state) if "issue" in e
