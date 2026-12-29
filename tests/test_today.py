@@ -112,10 +112,19 @@ class Today(unittest.TestCase):
         doc = render(c, state)
         self.assertIn("| 2026-02 | 1 |", doc)
         self.assertIn("| 2026-01 | 2 |", doc)
-        self.assertIn("qualifying default-branch change: 3", doc)
+        self.assertIn("3 bug records with a linked change on the default branch** across 1 public project.", doc)
         self.assertIn(r"First qualifying defect \| literal", doc)
         self.assertEqual(doc.count("<details>"), 1)
-        self.assertIn("Independent verification: not established.", doc.split("<details>", 1)[1])
+        table = doc.split("<details>", 1)[0]
+        self.assertIn("| Date (UTC) | Project | Bug | Fix |", table)
+        first = next(line for line in table.splitlines() if "First qualifying defect" in line)
+        self.assertIn(f"Merged: [PR #3](https://github.com/{REPO}/pull/3)", first)
+        self.assertNotIn("/pull/1", first)
+        second = next(line for line in table.splitlines() if "Second qualifying defect" in line)
+        self.assertIn(f"Merged: [PR #1](https://github.com/{REPO}/pull/1)", second)
+        self.assertNotIn(REFERENCED.split("@")[1], table)
+        self.assertNotIn("not established", doc)
+        self.assertNotIn("fixlog review", doc)
 
     def test_default_utc_date_empty_and_malformed_are_distinct(self):
         with patch("fixlog.cli.utc_today", return_value=DAY):

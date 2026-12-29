@@ -224,7 +224,7 @@ class Run(unittest.TestCase):
             old = deepcopy(self.api.comment)
             self.api.comment.update(patch_fields)
             self.cli("sync")
-            self.assertIn(b"not established", self.outputs()[1])
+            self.assertNotIn(b"Verification attested", self.outputs()[1])
             self.api.comment = old
         self.api.comment["html_url"] = BASE + "/issues/5#issuecomment-88"
         self.cli("sync", rc=2)
@@ -276,7 +276,7 @@ class Run(unittest.TestCase):
         self.cli("sync")
         after = self.outputs()[1]
         self.assertIn(b"**Historical merge only**", after)
-        self.assertIn(b"not established", after)
+        self.assertNotIn(b"Verification attested", after)
         self.assertIn(b"historically merged", after)
 
     def test_original_other_branch_does_not_imply_absence_from_default(self):
@@ -311,7 +311,7 @@ class Run(unittest.TestCase):
         self.save()
         self.api.comment["body"] = "I did not verify it. Example marker:\n" + self.api.comment["body"]
         self.cli("sync")
-        self.assertIn(b"Independent verification: not established.", self.outputs()[1])
+        self.assertNotIn(b"Verification attested", self.outputs()[1])
 
     def test_excluded_reversal_not_rendered(self):
         self.entry["implementations"][0]["reverted_by"] = REPO+"!10"
@@ -401,7 +401,7 @@ class Run(unittest.TestCase):
         link = f"{BASE}/blob/{SHA}/tests/test_case.py#L7-L11".encode()
         self.assertIn(link, doc)
         self.assertIn(b"**Merged**", doc)
-        self.assertIn(b"Independent verification: not established.", doc)
+        self.assertNotIn(b"Verification attested", doc)
         self.assertIn(b"source only; not a test run", doc)
         # The same PR ID can now point to a different revision. The old test link no longer binds.
         self.api.pulls[9]["merge_commit_sha"] = "e"*40
@@ -410,7 +410,7 @@ class Run(unittest.TestCase):
         doc = self.outputs()[1]
         self.assertNotIn(link, doc)
         self.assertIn(b"**Merged**", doc)
-        self.assertIn(b"Independent verification: not established.", doc)
+        self.assertNotIn(b"Verification attested", doc)
 
     def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
         self.entry["regression_tests"] = [

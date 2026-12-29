@@ -2,23 +2,15 @@
 
 # FixLog
 
-An evidence-linked history of [@jguida941](https://github.com/jguida941)’s public bug-fix contributions.
+[@jguida941](https://github.com/jguida941) has **4 bug records with a linked change on the default branch** across 3 public projects.
 
-A linked change, its author, and where it landed are separate facts. A closed report alone is not a fix.
+A linked change is not proof the bug is gone.
 
 [Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)
 
-## At a glance
-
-**Journal entries: 4** · **With a qualifying default-branch change: 4**
-
-GitHub-linked bug records: 1. Other entries are curated.
-
-Unconfirmed link suggestions in `fixlog review` (not counted): 3.
-
 ### Monthly activity
 
-Records with a qualifying change, grouped by their latest recorded date (UTC). One count per record, not per PR.
+Records with a linked default-branch change, grouped by their latest recorded date (UTC). One count per record, not per PR.
 
 | Month | Records | Relative activity |
 | --- | ---: | --- |
@@ -27,12 +19,12 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 
 ## History
 
-| Date (UTC) | Project | Record | Status |
+| Date (UTC) | Project | Bug | Fix |
 | --- | --- | --- | --- |
-| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged |
-| 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged |
-| 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged |
+| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked): [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
+| 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged: [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) |
 
 <details>
 <summary>Show source links and notes</summary>
@@ -41,10 +33,9 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 
 **On default branch** · 2026-12-28 UTC · Issue closed
 
-- Issue: [jguida941/pysort-visualizer#1](https://github.com/jguida941/pysort-visualizer/issues/1)
-- [jguida941/pysort-visualizer@18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub-recorded closure; commit authored by the profile account; on the default branch.
+- Issue: [#1](https://github.com/jguida941/pysort-visualizer/issues/1)
+- [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub-recorded closure; commit authored by the profile account; on the default branch.
 - [GitHub closing event](https://api.github.com/repos/jguida941/pysort-visualizer/issues/events/40934629974); issue label: bug. This is a linked closure, not a test result.
-- Independent verification: not established.
 
 ### A rejected run left the previous route on screen
 
@@ -52,11 +43,10 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 
 The interface could keep displaying an old path and active timeline after it rejected a new run.
 
-- Issue: [jguida941/dijkstra-dashboard#11](https://github.com/jguida941/dijkstra-dashboard/issues/11)
-- [jguida941/dijkstra-dashboard!16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [jguida941/dijkstra-dashboard@cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): reference relationship; commit authored by the profile account; on the default branch.
+- Issue: [#11](https://github.com/jguida941/dijkstra-dashboard/issues/11)
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): reference relationship; commit authored by the profile account; on the default branch.
 - Curated regression source: [tests/ui/test\_run\_transition.py](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
-- Independent verification: not established.
 
 ### A\* could select a more expensive route at small coordinate scales
 
@@ -64,11 +54,10 @@ The interface could keep displaying an old path and active timeline after it rej
 
 Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.
 
-- Issue: [jguida941/dijkstra-dashboard#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
-- [jguida941/dijkstra-dashboard!16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [jguida941/dijkstra-dashboard@6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): reference relationship; commit authored by the profile account; on the default branch.
+- Issue: [#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): reference relationship; commit authored by the profile account; on the default branch.
 - Curated regression source: [tests/core/test\_astar\_order.py](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) (source only; not a test run).
-- Independent verification: not established.
 
 ### Shared strategies treated valid falsy keys as missing
 
@@ -76,8 +65,7 @@ Scaling the drawing should not change which route is cheapest. The implementatio
 
 Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.
 
-- Issue: [hypothesisworks/hypothesis#4992](https://github.com/hypothesisworks/hypothesis/issues/4992)
-- [hypothesisworks/hypothesis!4993](https://github.com/hypothesisworks/hypothesis/pull/4993): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- Independent verification: not established.
+- Issue: [#4992](https://github.com/hypothesisworks/hypothesis/issues/4992)
+- [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
 
 </details>

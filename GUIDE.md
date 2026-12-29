@@ -1,6 +1,6 @@
 # Using FixLog
 
-FixLog turns public GitHub contributions into an evidence-linked journal. It can add a bug when GitHub records exactly which change closed it. Other possible links stay in review for you to decide. The README is generated. It opens with an activity summary and dated index; expand the evidence section for notes, links and verification status. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
+FixLog turns public GitHub contributions into an evidence-linked journal. It can add a bug when GitHub records exactly which change closed it. Other possible links stay in review for you to decide. The README is generated. It opens with an activity summary and a dated table with direct links to qualifying fixes. Expand the evidence section for notes, extra sources and any reported verification. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
 
 ## Get started
 

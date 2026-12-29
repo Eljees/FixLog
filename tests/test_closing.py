@@ -76,7 +76,7 @@ class Closure(unittest.TestCase):
         self.assertFalse(observed["items"][REPO+"#4"]["own"])
         self.assertIn(b"GitHub closing event", doc)
         self.assertIn(b"GitHub-recorded closure", doc)
-        self.assertIn(b"Independent verification: not established.", doc)
+        self.assertNotIn(b"Verification attested", doc)
         self.assertNotIn(b"full relationship", doc)
         self.assertNotIn(b"Do-not-export", state+doc)
         self.assertNotIn(b"A maintainer", state+doc)
