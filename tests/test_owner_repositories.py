@@ -103,6 +103,14 @@ class OwnerRepositories(unittest.TestCase):
                 self.assertNotIn(f"octo/compass#{number}", self.credited_changes())
                 self.assertNotIn(sha, self.cli("review", "--all"))
 
+    def test_a_commit_without_an_author_email_does_not_stop_the_sync(self):
+        # GitHub answers with an empty object where it otherwise gives the account or null.
+        self.github.add_issue("octo/compass", 7, by="octo")
+        sha = self.github.add_commit("octo/compass", None, "Fixes #7", committer="octo")
+        self.github.commits["octo/compass", sha]["author"] = {}
+        self.cli("sync")
+        self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
+
     def test_a_failed_read_stops_the_sync_instead_of_dropping_a_fix(self):
         self.cli("sync")
         before = self.outputs()

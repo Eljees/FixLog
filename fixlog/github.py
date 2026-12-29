@@ -12,7 +12,7 @@ import urllib.request
 
 from .closing import (MissingArtifact, closing_commit_sha, discover_links, hinted_issues, issue_timeline,
                       referenced_issues)
-from .model import (Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, text_value, url,
+from .model import (Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, url,
                     wildcard_owner)
 
 
@@ -115,7 +115,7 @@ def actor(row):
 
 def author_id(row):
     obj = row.get("user") if "user" in row else row.get("author")
-    if obj is None:
+    if not obj:
         return None  # Unlinked authors cannot get account attribution.
     need(isinstance(obj, dict) and type(obj.get("id")) is int and obj["id"] > 0,
          "Missing the GitHub numeric author identity.")
@@ -278,11 +278,8 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
         if state == "open" and obj.get("state_reason") == "reopened":
             state = "reopened"
         if issues is not None:
-            labels = obj.get("labels")
             issues[key] = {"reason": obj.get("state_reason"), "closed_at": obj.get("closed_at"),
-                           "labels": {label["name"].casefold() for label in labels
-                                      if isinstance(label, dict) and text_value(label.get("name"), 80)}
-                                     if isinstance(labels, list) else set()}
+                           "labels": {label["name"].casefold() for label in obj["labels"]}}
         return {**identity, "state": state, "date": utc_day(obj["closed_at"] if state == "closed" else obj["created_at"])}
     if kind == "!":
         base = obj["base"]

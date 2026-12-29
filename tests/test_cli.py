@@ -28,7 +28,8 @@ DATE = "2026-01-01T12:00:00Z"
 def issue(n, user="octo", state="closed"):
     return {"number": n, "user": {"login": user, "id": 7 if user == "octo" else 8}, "state": state, "html_url": f"{BASE}/issues/{n}",
             "created_at": DATE, "closed_at": DATE if state == "closed" else None,
-            "title": "Do not publish uncurated text", "body": "do-not-print-this-body", "assignees": [{"login": "octo"}]}
+            "title": "Do not publish uncurated text", "body": "do-not-print-this-body", "assignees": [{"login": "octo"}],
+            "labels": []}
 
 
 def pr(n=9, user="octo"):

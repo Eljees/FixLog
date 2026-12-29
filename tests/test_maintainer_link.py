@@ -77,6 +77,13 @@ class MaintainerLinks(unittest.TestCase):
         self.assertIn(b"the profile owner's closing comment names this change", self.outputs()[1])
         self.assertIn(f"{BASE}/issues/4#issuecomment-{expected}".encode(), self.outputs()[1])
 
+    def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
+        # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
+        for name in ("devex", "\U0001F469\u200D\U0001F4BB devex"):
+            with self.subTest(name=name):
+                self.api.issues[4]["labels"] = [{"name": name}]
+                self.assert_only_suggestion(self.observe())
+
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])
