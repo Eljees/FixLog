@@ -28,7 +28,7 @@ The optional inclusive UTC discovery date limits searches: creation date for iss
 
 ## What gets added automatically?
 
-Configure the public repositories you want to cover. FixLog uses standalone closing hints such as `Fixes #42`, `Closes example/project#42`, and the equivalent GitHub issue link in an authored PR or commit message to find candidate pairs in the *same* repository. These words are a lookup hint, not evidence that the change fixed anything.
+Configure the public repositories you want to cover. FixLog looks for closing hints such as `Fixes #42`, `Closes example/project#42`, and the equivalent GitHub issue link in an authored PR or commit message to find candidate pairs in the *same* repository. A message can contain several hints, including inside a sentence. Plain references and phrases such as “partially fixes” are ignored. These words are a lookup hint, not evidence that the change fixed anything.
 
 For automatic inclusion, the issue must be closed as completed and have an allowed public bug label. The latest unambiguous GitHub closure event must identify the same public commit and closing instant as the current issue. The change must be attributable to your numeric GitHub account ID and still present on the non-fork repository's default branch. The person closing or merging it can be someone else.
 

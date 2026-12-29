@@ -3,10 +3,14 @@
 from collections import defaultdict
 import re
 
-from .model import Problem, SHA, bug_labels, need, ref_parts, subject
+from .model import Problem, REPO, SHA, bug_labels, need, ref_parts, subject
 
-HINT = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))"
-                  r":?[ \t]+(\S+?)[.]?[ \t]*$", re.IGNORECASE | re.MULTILINE)
+HINT = re.compile(
+    rf"\b(?P<partial>(?:partially|partly)\s+)?"
+    rf"(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\b:?\s+"
+    rf"(?P<issue>(?:https://github\.com/{REPO}/issues/|(?:{REPO})?#)[1-9][0-9]*)(?![\w/-])",
+    re.IGNORECASE,
+)
 
 
 class MissingArtifact(Problem):
@@ -19,7 +23,9 @@ def hinted_issues(repo, text):
         return set()
     out = set()
     for match in HINT.finditer(text):
-        target = match[1].lower()
+        if match["partial"]:
+            continue
+        target = match["issue"].lower()
         prefix = f"https://github.com/{repo}/issues/"
         if target.startswith(prefix):
             target = "#" + target.removeprefix(prefix)

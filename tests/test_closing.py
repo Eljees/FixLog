@@ -245,7 +245,27 @@ class Closure(unittest.TestCase):
                     self.assertIn(f"{REPO}/issues/4", error)
                     self.assertEqual(before, self.outputs())
 
-    def test_hint_parser_does_not_treat_references_and_partial_prose_as_full(self):
-        self.assertEqual(hinted_issues(REPO, "Fixes #4.\nCloses https://github.com/"+REPO+"/issues/5"),
-                         {REPO+"#4", REPO+"#5"})
-        self.assertEqual(hinted_issues(REPO, "Partially fixes #4.\nRefs #5.\nFixes outsider/project#6"), set())
+    def test_inline_hint_does_not_grant_credit_without_an_exact_close(self):
+        self.api.pulls[9]["body"] = "Fix overflow (fixes #4)"
+        self.api.events = [self.api.event(sha=None)]
+        self.cli("sync")
+        state = json.loads(self.outputs()[0])
+        self.assertNotIn("auto", state)
+        self.assertIn({"issue": REPO+"#4", "ref": REPO+"!9"}, state["suggestions"])
+        self.api.events = [self.api.event()]
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["event_id"], 88)
+
+    def test_hint_parser_matches_inline_and_multiple_targets_but_not_partial_or_other_repos(self):
+        for text, numbers in (
+            ("Fix overflow (fixes #4)", [4]),
+            ("fix: overflow, closes #4", [4]),
+            ("This fixes #4", [4]),
+            ("Fixes #4, fixes #5", [4, 5]),
+            ("Fixes #4.\nCloses https://github.com/"+REPO+"/issues/5", [4, 5]),
+            ("Partially fixes #4.\nRefs #5.\nFixes outsider/project#6", []),
+            ("The first pass partly closes #4, but resolves #5.", [5]),
+            ("Fixes #4abc or Fixes #5/another-path.", []),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(hinted_issues(REPO, text), {f"{REPO}#{n}" for n in numbers})

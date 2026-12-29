@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from fixlog.cli import main
+from fixlog.closing import MissingArtifact
 from fixlog.github import GitHub, search
 from fixlog.model import Problem
 
@@ -78,7 +79,10 @@ class API:
         if path == base + "/issues/comments/88":
             return deepcopy(self.comment), False
         if path.startswith(base + "/issues/"):
-            return deepcopy(self.issues[int(path.rsplit("/", 1)[1])]), False
+            number = int(path.rsplit("/", 1)[1])
+            if number not in self.issues:
+                raise MissingArtifact(f"HTTP 404 for {REPO}/issues/{number}.")
+            return deepcopy(self.issues[number]), False
         if path.startswith(base + "/pulls/"):
             return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
         if path == base + "/commits/main":
@@ -181,6 +185,8 @@ class Run(unittest.TestCase):
         self.assertNotIn("#999", doc)
         self.assertNotIn("unconfigured", doc)
         self.assertNotIn("#6", doc)
+        self.assertIn((f"/repos/{REPO}/issues/999", False), self.api.calls)
+        self.assertFalse(any("octo/unconfigured" in path for path, _ in self.api.calls))
 
     def test_opt_out(self):
         self.config["exclude"] = [REPO+"#4", REPO+"#5"]
