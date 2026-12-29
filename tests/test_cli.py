@@ -131,8 +131,8 @@ class Run(unittest.TestCase):
         self.assertIn(b"Curated description", result[1])
         self.assertNotIn(b"do-not-print", b"".join(result))
         self.assertNotIn(b"Do not publish", b"".join(result))
-        self.assertIn(REPO+"#5", self.cli("review"))
-        self.assertNotIn(REPO+"#4", self.cli("review"))
+        self.assertIn(REPO+"#5", self.cli("review", "--all"))
+        self.assertNotIn(REPO+"#4", self.cli("review", "--all"))
         self.cli("build")
         self.cli("check")
         self.cli("sync")
@@ -294,7 +294,7 @@ class Run(unittest.TestCase):
         self.api.issues[42] = issue(42)
         self.sync_on("2026-01-03")
         self.assertEqual(json.loads(self.outputs()[0])["checked"], "2026-01-03")
-        self.assertIn(f"{REPO}#42", self.cli("review"))
+        self.assertIn(f"{REPO}#42", self.cli("review", "--all"))
 
     def test_sync_records_a_first_default_pin_even_with_a_date_in_the_same_month(self):
         self.sync_on("2026-01-01")

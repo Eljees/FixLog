@@ -112,7 +112,7 @@ class Journal(unittest.TestCase):
         self.assertNotIn(b"First issue", doc)
         self.assertIn(b"Second issue", doc)
         self.assertIn(b"Retained.", self.cfg.read_bytes())
-        queue = self.cmd("review").splitlines()
+        queue = self.cmd("review", "--all").splitlines()
         self.assertNotIn(REPO+"#4", queue)
         self.assertIn(REPO+"!9", queue)
         self.cmd("exclude", REPO+"#4", "--undo")
@@ -151,7 +151,7 @@ class Journal(unittest.TestCase):
 
         with patch.object(self.api, "get", side_effect=timed_get):
             self.cmd("sync")
-        queue = self.cmd("review").splitlines()
+        queue = self.cmd("review", "--all").splitlines()
         self.assertIn(REPO+"!9", queue)
         self.assertNotIn(REPO+"!10", queue)
         self.assertNotIn(b"**Merged**", self.readme.read_bytes())

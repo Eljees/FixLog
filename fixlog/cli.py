@@ -137,21 +137,26 @@ def run(args, api=None):
         return 0
     if args.command == "review":
         state = validate_state(c, read_saved_snapshot(state_path))
-        excluded = set(c["exclude"])
-        visible = list(journal_entries(c, state))
-        linked = {subject(e) for e in visible}
-        for e in visible:
-            for i in e["implementations"]:
-                linked.add(i["ref"])
-                if "reverted_by" in i:
-                    linked.add(i["reverted_by"])
-        missing = sorted(set(state["candidates"]) - linked - excluded)
-        print("\n".join(missing) if missing else "No uncurated discoveries.")
         suggestions = review_suggestions(c, state)
         if suggestions:
-            print("\nSuggested public links (not confirmed; replace the empty title before running):")
+            print("Suggested public links (not confirmed; replace the empty title before running):")
             for row in suggestions:
                 print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
+        if args.all:
+            excluded = set(c["exclude"])
+            visible = list(journal_entries(c, state))
+            linked = {subject(e) for e in visible}
+            for e in visible:
+                for i in e["implementations"]:
+                    linked.add(i["ref"])
+                    if "reverted_by" in i:
+                        linked.add(i["reverted_by"])
+            missing = sorted(set(state["candidates"]) - linked - excluded)
+            if suggestions:
+                print()
+            print("\n".join(missing) if missing else "No uncurated discoveries.")
+        elif not suggestions:
+            print("No suggested public links. Use 'fixlog review --all' to see uncurated IDs.")
         return 0
     if args.command == "check":
         state = validate_state(c, read_saved_snapshot(state_path))
@@ -213,8 +218,10 @@ def main(argv=None):
     exclude.add_argument("--undo", action="store_true", help="remove the explicit exclusion")
     today = commands.add_parser("today", help="show eligible changes recorded for a UTC date without syncing")
     today.add_argument("--date", metavar="YYYY-MM-DD", help="select a UTC date (default: today)")
+    review = commands.add_parser("review", help="show suggested links awaiting curation")
+    review.add_argument("--all", action="store_true", help="also list all uncurated public IDs")
     for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
-                      ("review", "list uncurated public contributions"), ("check", "validate records and generated README offline")]:
+                      ("check", "validate records and generated README offline")]:
         commands.add_parser(cmd, help=desc)
     try:
         return run(parser.parse_args(argv))

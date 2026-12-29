@@ -96,7 +96,7 @@ FixLog rechecks previously bound pairs even if a PR description changes. Automat
 
 ## Curate one entry
 
-Copy an ID from `fixlog review`, or use a GitHub issue, PR, or commit URL. Explicitly say what each change did. This **illustrative**, not historical, example assumes `example/project` is already configured:
+Copy an ID from `fixlog review --all`, or use a GitHub issue, PR, or commit URL. Explicitly say what each change did. This **illustrative**, not historical, example assumes `example/project` is already configured:
 
 ```sh
 fixlog add 'example/project#42' --title 'Changing display units changed the total' \
@@ -187,7 +187,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 
 - `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push.
 - “Last recorded check” dates the most recent saved successful refresh, not every run. A successful refresh records changes to observed facts, the first saved default-branch tip for a source, or the first check in a new UTC month. If only existing branch tips moved within the same month, the earlier snapshot is kept. A snapshot from before this feature remains usable; its date appears after the next successful sync. The monthly save is not a guarantee that GitHub will consider a bot commit enough activity to keep scheduled workflows enabled.
-- `fixlog review` shows discovered public item IDs not already used by visible curation or explicitly excluded. A discovered PR or commit is not automatically a defect fix. The local journal intentionally retains previously discovered candidates; the candidate list is not a current integration claim.
+- `fixlog review` shows copyable commands for suggested links, not confirmed fixes. Add `--all` to also list discovered public IDs that are not already used by visible curation or explicitly excluded. The journal retains past discoveries, so an ID on that list is not a current integration claim.
 - `fixlog today` lists eligible, curated changes from the saved observations for the current UTC date. Use `fixlog today --date 2026-12-16` for another UTC date. For a PR it shows the recorded merge date. For a direct commit still on the repository's default branch, it shows the Git committer date, not when the commit landed on that branch. It uses the same eligibility rules as the journal: no candidate, partial, fork-only, referenced, or known reverted changes. Earlier eligible changes still appear on their own dates, even if a defect has newer changes. A listed change does not imply the issue is resolved or a test ran. This command makes no network requests or writes.
 - `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
 - An anonymous public-repository check is required at the start and end of sync. The optional `FIXLOG_GITHUB_TOKEN` is for reading public API objects at higher rate limits, not for including private sources. Live sync refuses changed identities, malformed or partial responses, pagination holes and GitHub's 1,000-result search boundary. To narrow the window for discovery, set `since` in the config. API rate limits are not negative evidence; retry later. Searches cover the configured public repositories, not all forks, branches, or GitHub history.

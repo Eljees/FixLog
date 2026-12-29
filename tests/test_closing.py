@@ -111,6 +111,27 @@ class Closure(unittest.TestCase):
         self.assertNotIn(b"**Merged**", self.outputs()[1])
         self.assertNotIn("Suggested public links", self.cli("review"))
 
+    def test_review_puts_suggestions_first_and_requires_all_for_bare_ids(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.cli("sync")
+        self.api.calls.clear()
+        before = self.outputs()
+        brief = self.cli("review").splitlines()
+        expanded = self.cli("review", "--all").splitlines()
+        self.assertEqual(len(brief), 2)
+        self.assertTrue(brief[0].startswith("Suggested public links (not confirmed"))
+        self.assertTrue(brief[1].startswith("fixlog add "))
+        self.assertEqual(brief, expanded[:2])
+        self.assertNotIn(f"{REPO}#5", brief)
+        self.assertIn(f"{REPO}#5", expanded[3:])
+        self.assertEqual(self.api.calls, [])
+        self.assertEqual(before, self.outputs())
+        self.api.events = [self.api.event()]
+        self.cli("sync")
+        self.assertIn("No suggested public links", self.cli("review"))
+        self.assertIn(f"{REPO}#5", self.cli("review", "--all").splitlines())
+        self.assertNotIn(f"{REPO}#4", self.cli("review", "--all").splitlines())
+
     def test_title_only_entry_preserves_bound_closure_in_build_and_sync(self):
         self.cli("sync")
         initial, _ = self.outputs()
