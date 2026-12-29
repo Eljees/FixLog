@@ -591,6 +591,21 @@ class Run(unittest.TestCase):
                 self.assertIn("malformed input", self.cli(cmd, rc=2))
         self.assertEqual(self.outputs(), before)
 
+    def test_init_accepts_the_names_people_paste(self):
+        for n, (user, repo) in enumerate((
+                ("octo", "octo/tool.git"), ("@Octo", "https://github.com/Octo/Tool"), ("octo", "git@github.com:octo/tool.git"),
+                ("https://github.com/octo/", "github.com/octo/tool/"), (" octo ", "http://www.github.com/octo/tool.git/"))):
+            with self.subTest(user=user, repo=repo):
+                folder = self.root/str(n)
+                self.cli("--root", str(folder), "init", "--user", user, "--repo", repo)
+                saved = json.loads((folder/"fixlog.json").read_text())
+                self.assertEqual((saved["user"], saved["repositories"]), ("octo", ["octo/tool"]))
+
+    def test_init_without_a_repository_says_how_to_add_one(self):
+        words = "No repository is tracked yet"
+        self.assertIn(words, self.cli("--root", str(self.root/"none"), "init", "--user", "octo"))
+        self.assertNotIn(words, self.cli("--root", str(self.root/"one"), "init", "--user", "octo", "--repo", REPO))
+
     def test_init_refuses_overwrite(self):
         self.cli("init", "--user", "octo", rc=2)
         self.assertTrue((self.root/"fixlog.json").exists())

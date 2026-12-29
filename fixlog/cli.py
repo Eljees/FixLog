@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 import tempfile
@@ -104,6 +105,12 @@ def date_view(config, state, when):
     return "\n".join(out)
 
 
+def plain_name(text):
+    """Read an account or repository name from what people paste: a link, @login, capitals or .git."""
+    name = re.sub(r"^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:|@)", "", text.strip().lower())
+    return name.rstrip("/").removesuffix(".git")
+
+
 def run(args, api=None):
     root = args.root
     config_path, state_path, readme = root/"fixlog.json", root/"data"/"records.json", root/"README.md"
@@ -114,12 +121,14 @@ def run(args, api=None):
         with writer(root):
             need(not config_path.exists() and not state_path.exists() and not readme.exists(),
                  "Initialize in an empty directory without an existing configuration, records or README.")
-            c = {"version": 1, "user": args.user.lower(), "repositories": [r.lower() for r in args.repo],
+            c = {"version": 1, "user": plain_name(args.user), "repositories": [plain_name(r) for r in args.repo],
                  "entries": [], "exclude": []}
             if args.since:
                 c["since"] = args.since
             write(config_path, encode(configuration(c)))
-        print("Created fixlog.json. Next: fixlog sync, then fixlog review.")
+        print("Created fixlog.json. Next: fixlog sync, then fixlog review." if c["repositories"] else
+              'Created fixlog.json. No repository is tracked yet: list each one in "repositories", '
+              'such as "owner/name", before fixlog sync.')
         return 0
     if args.command == "today":
         when = args.date if args.date is not None else utc_today()
