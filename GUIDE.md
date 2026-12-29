@@ -32,7 +32,7 @@ Saving the file starts the first run. When **Actions → FixLog** shows a green 
 
 ### Change a setting
 
-Edit the values under `with:` and commit. To use one of the lines that start with `#`, remove the `# ` and type your own value. All of them are optional.
+Edit the values under `with:` and commit. To use one of the lines that start with `#`, remove the `# ` and type your own value. All of them are optional. If no value is left, delete the `with:` line too, because GitHub refuses an empty one.
 
 | Setting | What to type | If you leave it out |
 |---|---|---|
