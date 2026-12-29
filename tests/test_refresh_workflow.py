@@ -1,4 +1,4 @@
-"""Exercise the Actions Bash steps against an isolated local Git remote."""
+"""Exercise the action's publishing script against an isolated local Git remote."""
 
 import os
 from pathlib import Path
@@ -7,25 +7,11 @@ import shlex
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import unittest
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/sync.yml"
-
-
-def inline_run(workflow, name):
-    """Read the literal Bash run field of these known steps, not general YAML."""
-    match = re.search(rf"(?m)^      - name: {re.escape(name)}\n((?:^        .+\n)+)", workflow)
-    if match is None:
-        return None
-    block = match[1]
-    command = re.search(r"(?m)^        run: (.*)$", block)
-    if command is None:
-        raise AssertionError(f"No run field in {name}.")
-    if command[1] == "|":
-        return textwrap.dedent(block[command.end() + 1:])
-    return command[1]
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/sync.yml"
 
 
 class LocalRefresh:
@@ -52,9 +38,6 @@ class LocalRefresh:
         self.git("push", cwd=self.writer)
         self.git("clone", str(self.origin), str(self.job))
         self.original = self.remote_head()
-        self.workflow = WORKFLOW.read_text()
-        guard = re.search(r"(?m)^          FIXLOG_CHECK_HEAD: &head_check \|\n((?:^            .+\n)+)", self.workflow)
-        self.env["FIXLOG_CHECK_HEAD"] = textwrap.dedent(guard[1]) if guard else ""
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.root, env=self.env, check=True,
@@ -63,18 +46,15 @@ class LocalRefresh:
     def remote_head(self):
         return self.git("--git-dir", str(self.origin), "rev-parse", "HEAD")
 
-    def step(self, name, **overrides):
-        bash = inline_run(self.workflow, name)
-        if bash is None:
-            raise AssertionError(f"Missing workflow step {name}.")
-        return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", bash],
-                              cwd=self.job, env={**self.env, **overrides}, capture_output=True, text=True)
+    def step(self, mode, **overrides):
+        return subprocess.run(["bash", str(ROOT / "publish.sh"), mode], cwd=self.job,
+                              env={**self.env, **overrides}, capture_output=True, text=True)
 
     def early(self, **overrides):
-        return self.step("Check current default head before generation", **overrides)
+        return self.step("check", **overrides)
 
     def final(self, **overrides):
-        return self.step("Commit completed refresh only if changed", **overrides)
+        return self.step("commit", **overrides)
 
     def advance(self, *, push=True):
         (self.writer / "human-change.txt").write_text("Intentional new work\n")
@@ -87,6 +67,17 @@ class LocalRefresh:
     def generate(self):
         (self.job / "data/records.json").write_text('{"changed": true}\n')
         (self.job / "README.md").write_text("Refreshed view\n")
+
+
+    def path_with_git_push(self, command):
+        """Return a PATH on which `git push` runs this command first."""
+        wrapper = self.root / "commands"
+        wrapper.mkdir(exist_ok=True)
+        script = wrapper / "git"
+        script.write_text(f'#!/bin/bash\nset -eu\nif [[ "$1" == push ]]; then\n  {command}\nfi\n'
+                          f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
+        script.chmod(0o755)
+        return f"{wrapper}{os.pathsep}{self.env['PATH']}"
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("git"),
@@ -105,23 +96,26 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertEqual(self.remote_head(), remote)
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.job), self.original)
 
-    def test_preflight_and_publish_use_the_same_guard_as_documented(self):
-        guide = (WORKFLOW.parents[2] / "GUIDE.md").read_text()
-        self.assertIn("FIXLOG_CHECK_HEAD: *head_check", self.workflow)
-        command = 'bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"'
-        self.assertEqual(inline_run(self.workflow, "Check current default head before generation"), command)
-        self.assertTrue(inline_run(self.workflow, "Commit completed refresh only if changed").startswith(command))
-        self.assertLess(self.workflow.index("Check current default head before generation"),
-                        self.workflow.index("Check the tool"))
-        self.assertLess(self.workflow.index("Sync and verify"), self.workflow.index("FIXLOG_CHECK_HEAD: *head_check"))
-        for line in self.env["FIXLOG_CHECK_HEAD"].splitlines():
-            self.assertIn("               " + line, guide)
+    def test_action_checks_before_the_sync_and_again_before_it_publishes(self):
+        action = (ROOT / "action.yml").read_text()
+        check, sync, commit = [action.index(part) for part in ('publish.sh" check', " sync --changes-only", 'publish.sh" commit')]
+        self.assertLess(check, sync)
+        self.assertLess(sync, commit)
+
+    def test_action_publishes_only_when_asked(self):
+        action = (ROOT / "action.yml").read_text()
+        self.assertIn('default: "false"', action)
+        steps = action[action.index("  steps:\n"):].split("\n    - ")[1:]
+        publishing = [step for step in steps if "publish.sh" in step]
+        self.assertEqual(len(publishing), 2)
+        for step in publishing:
+            self.assertTrue(step.startswith("if: inputs.commit == 'true'\n"), step)
 
     def test_refresh_push_paths_cover_source_but_not_generated_outputs(self):
-        block = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", self.workflow)
+        block = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", WORKFLOW.read_text())
         self.assertIsNotNone(block)
         paths = [item.strip("'\"") for item in re.findall(r"(?m)^      - ([^\n]+)", block[1])]
-        self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml"])
+        self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml", "publish.sh"])
 
     def test_current_noop_does_not_create_a_commit(self):
         self.assert_ok(self.early())
@@ -196,17 +190,44 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assert_ok(self.early())
         self.generate()
         competing = self.advance(push=False)
-        wrapper = self.root / "commands"
-        wrapper.mkdir()
-        git, other = [shlex.quote(str(p)) for p in (shutil.which("git"), self.writer)]
-        command = wrapper / "git"
-        command.write_text(f'#!/bin/bash\nset -eu\nif [[ "$1" == push ]]; then\n'
-                           f'  {git} -C {other} push origin main\nfi\nexec {git} "$@"\n')
-        command.chmod(0o755)
-        result = self.final(PATH=f"{wrapper}{os.pathsep}{self.env['PATH']}")
+        result = self.final(PATH=self.path_with_git_push(f"{shlex.quote(shutil.which('git'))} -C "
+                                                         f"{shlex.quote(str(self.writer))} push origin main"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("rejected", result.stderr)
         self.assertIn("Publication was not confirmed", result.stderr)
         self.assertIn("Run workflow", result.stderr)
         self.assertEqual(self.remote_head(), competing)
         self.assertNotEqual(self.git("rev-parse", "HEAD", cwd=self.job), competing)
+
+    def test_works_when_the_default_branch_has_another_name(self):
+        self.git("--git-dir", str(self.origin), "update-ref", "refs/heads/trunk", self.original)
+        self.git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/trunk")
+        self.git("--git-dir", str(self.origin), "update-ref", "-d", "refs/heads/main")
+        trunk = {"GITHUB_REF": "refs/heads/trunk", "FIXLOG_DEFAULT_BRANCH": "trunk"}
+        self.assert_ok(self.early(**trunk))
+        self.generate()
+        self.assert_ok(self.final(**trunk))
+        self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
+        self.assertNotEqual(self.remote_head(), self.original)
+
+    def test_a_missing_checkout_is_named(self):
+        shutil.rmtree(self.job)
+        self.job.mkdir()
+        result = self.early()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Add actions/checkout before FixLog", result.stderr)
+
+    def test_a_push_without_write_access_names_the_permission(self):
+        # Both answers were recorded on GitHub's runner: a read-only token, and a checkout without stored credentials.
+        for answer in ("remote: Permission to octo/log.git denied to github-actions[bot].\n"
+                       "fatal: unable to access 'https://github.com/octo/log/': The requested URL returned error: 403",
+                       "fatal: could not read Username for 'https://github.com': No such device or address"):
+            with self.subTest(answer=answer):
+                self.generate()
+                result = self.final(PATH=self.path_with_git_push(f"echo {shlex.quote(answer)} >&2; exit 128"))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(answer, result.stderr)
+                self.assertIn("contents: write", result.stderr)
+                self.assertNotIn("branch advanced", result.stderr)
+                self.assertEqual(self.remote_head(), self.original)
+                self.git("reset", "--hard", self.original, cwd=self.job)
