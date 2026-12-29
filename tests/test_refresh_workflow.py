@@ -9,9 +9,11 @@ import subprocess
 import tempfile
 import unittest
 
+from fixlog.workflow_settings import SETTING_READERS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/sync.yml"
+CALLABLE_WORKFLOW = ROOT / ".github/workflows/fixlog.yml"
 
 
 class LocalRefresh:
@@ -25,6 +27,7 @@ class LocalRefresh:
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "file", "LC_ALL": "C",
             "GITHUB_REF": "refs/heads/main", "FIXLOG_DEFAULT_BRANCH": "main",
+            "GITHUB_WORKFLOW": "My log",
         })
         self.git("init", "--bare", "--initial-branch=main", str(self.origin))
         self.git("clone", str(self.origin), str(self.writer))
@@ -68,7 +71,6 @@ class LocalRefresh:
         (self.job / "data/records.json").write_text('{"changed": true}\n')
         (self.job / "README.md").write_text("Refreshed view\n")
 
-
     def path_with_git_push(self, command):
         """Return a PATH on which `git push` runs this command first."""
         wrapper = self.root / "commands"
@@ -91,7 +93,7 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertIn("Stale refresh", result.stderr)
         self.assertIn(self.original, result.stderr)
         self.assertIn(remote, result.stderr)
-        self.assertIn("Run workflow", result.stderr)
+        self.assertIn("Actions > My log > Run workflow", result.stderr)
         self.assertNotIn("No generated changes", result.stdout)
         self.assertEqual(self.remote_head(), remote)
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.job), self.original)
@@ -110,6 +112,19 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertEqual(len(publishing), 2)
         for step in publishing:
             self.assertTrue(step.startswith("if: inputs.commit == 'true'\n"), step)
+
+    def test_the_callable_workflow_hands_over_the_settings_that_fixlog_reads(self):
+        workflow = CALLABLE_WORKFLOW.read_text()
+        inputs = workflow[workflow.index("    inputs:\n"):workflow.index("\npermissions:")]
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), list(SETTING_READERS))
+        self.assertEqual(inputs.count("description:"), len(SETTING_READERS))
+        self.assertNotIn("required: true", inputs)
+        self.assertIn("settings: ${{ toJSON(inputs) }}", workflow)
+        self.assertIn("FIXLOG_WORKFLOW_INPUTS: ${{ inputs.settings }}", (ROOT / "action.yml").read_text())
+
+    def test_the_callable_workflow_runs_the_version_that_the_log_names(self):
+        self.assertIn("repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}\n",
+                      CALLABLE_WORKFLOW.read_text())
 
     def test_refresh_push_paths_cover_source_but_not_generated_outputs(self):
         block = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", WORKFLOW.read_text())

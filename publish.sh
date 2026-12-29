@@ -33,7 +33,7 @@ done <<< "$remote_head_listing"
 if [[ "$remote_ref" != "$default_branch_ref" || "$remote_sha" != "$checkout_sha" ]]; then
   printf 'Stale refresh: checkout %s (%s); origin default head %s (%s).\n' \
     "$checkout_sha" "$default_branch_ref" "$remote_sha" "$remote_ref" >&2
-  stop "Use Actions > Refresh public fix history > Run workflow on the current default branch. Do not rerun the old event."
+  stop "Use Actions > $GITHUB_WORKFLOW > Run workflow on the current default branch. Do not rerun the old event."
 fi
 [[ "${1:-}" == commit ]] || exit 0
 

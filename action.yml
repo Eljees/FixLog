@@ -4,6 +4,9 @@ inputs:
   commit:
     description: "true commits and pushes changed files to the default branch. The default, false, leaves them in the workspace."
     default: "false"
+  settings:
+    description: "Settings as one JSON object with the names that fixlog.json uses. The FixLog workflow passes its values here."
+    default: ""
 outputs:
   summary:
     description: "Records added or removed by the successful sync; empty if membership was unchanged."
@@ -20,6 +23,7 @@ runs:
       shell: bash
       env:
         FIXLOG_WORKFLOW_TOKEN: ${{ github.token }}
+        FIXLOG_WORKFLOW_INPUTS: ${{ inputs.settings }}
       run: |
         export FIXLOG_GITHUB_TOKEN="${FIXLOG_GITHUB_TOKEN:-$FIXLOG_WORKFLOW_TOKEN}"
         cd "$GITHUB_ACTION_PATH"
