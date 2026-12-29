@@ -11,3 +11,18 @@ jobs:
           persist-credentials: false
       - run: python3 -B -m unittest discover -v
       - run: python3 -B -m fixlog check
+
+  # Run the action as another repository does: only a fixlog.json in the workspace, and GitHub's real answers.
+  action:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: tool
+          persist-credentials: false
+      - run: printf '%s\n' '{"version":1,"user":"jguida941","repositories":["jguida941/fixlog"],"entries":[],"exclude":[]}' > fixlog.json
+      - uses: ./tool
+      - run: sha256sum README.md data/records.json > before.txt
+      - uses: ./tool
+      - name: A second run changes nothing
+        run: sha256sum --check before.txt

@@ -32,15 +32,15 @@ class TimelineAPI(API):
                 "commit_url": f"https://api.github.com/repos/{REPO}/commits/{sha}" if sha else None,
                 "actor": {"login": "maintainer", "id": 128}}
 
-    def get(self, path, *, public_probe=False):
+    def get(self, path):
         query = urlsplit(path)
         args = parse_qs(query.query)
         if query.path == f"/repos/{REPO}/issues/4/timeline":
-            self.calls.append((path, public_probe))
+            self.calls.append(path)
             if int(args["page"][0]) == 1:
                 return deepcopy(self.events), self.timeline_next
             raise Problem("Timeline was interrupted.")
-        body, next_page = super().get(path, public_probe=public_probe)
+        body, next_page = super().get(path)
         if query.path == "/search/commits":
             for x in body["items"]:
                 x["commit"] = {"message": self.commit_message}
@@ -386,7 +386,7 @@ class Closure(unittest.TestCase):
         self.cli("sync")
         self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"@"+SHA)
         self.assertIn(b"**On default branch**", self.outputs()[1])
-        self.assertFalse(any("different/project" in path for path, _ in self.api.calls))
+        self.assertFalse(any("different/project" in path for path in self.api.calls))
 
     def test_manual_override_fork_update_and_interruption_do_not_mint_credit(self):
         self.cli("sync")
@@ -413,7 +413,7 @@ class Closure(unittest.TestCase):
         self.api.calls.clear()
         self.cli("sync")
         self.assertEqual(previous, self.outputs())
-        self.assertTrue(any("/issues/4/timeline?" in path for path, _ in self.api.calls))
+        self.assertTrue(any("/issues/4/timeline?" in path for path in self.api.calls))
         self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
         self.api.events.append(self.api.event(89, None, "2026-01-01T18:00:00Z", "reopened"))
         self.cli("sync")

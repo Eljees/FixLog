@@ -1,0 +1,43 @@
+# A log's own workflow calls this one, as GUIDE.md shows. It brings the log up to date and commits what changed.
+name: FixLog
+on:
+  workflow_call:
+    inputs:
+      user:
+        description: "GitHub login of the person whose fixes are listed. Default: the account that owns the log."
+        type: string
+      repositories:
+        description: "OWNER/NAME, or OWNER/* for all public ones of an owner. Separate several with commas. Default: all public ones of the account that owns the log."
+        type: string
+      since:
+        description: "First day to look for fixes, such as 2026-01-31. Default: no limit."
+        type: string
+      bug_labels:
+        description: "Issue labels that mark a bug. Separate several with commas. Default: bug."
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: fixlog-public-history
+      cancel-in-progress: false
+    steps:
+      - name: Get the log
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Get FixLog in the version that the log names
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .fixlog-tool
+          persist-credentials: false
+      - name: Sync, check and commit
+        uses: ./.fixlog-tool
+        with:
+          commit: true
+          settings: ${{ toJSON(inputs) }}

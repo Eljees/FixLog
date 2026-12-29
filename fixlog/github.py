@@ -1,5 +1,6 @@
 """GitHub REST reader. Only typed facts from explicitly public repositories survive."""
 
+import contextlib
 import datetime as dt
 import http.client
 import json
@@ -9,8 +10,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .closing import MissingArtifact, discover_links, hinted_issues, referenced_issues
-from .model import Problem, SHA, login, need, ref_parts, repo, subject, text_value, url
+from .closing import (MissingArtifact, closing_commit_sha, discover_links, hinted_issues, issue_timeline,
+                      referenced_issues)
+from .model import (Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, text_value, url,
+                    wildcard_owner)
 
 
 def utc_moment(value):
@@ -47,6 +50,8 @@ def read_subject(path):
         for term in terms:
             if term.startswith("repo:") and repo(term[5:]):
                 return term[5:]
+            if term.startswith("user:") and login(term[5:]):
+                return f"{term[5:]}/*"
     if endpoint.startswith("/users/") and login(endpoint[7:]):
         return f"account @{endpoint[7:]}"
     return "the requested public object"
@@ -56,35 +61,47 @@ class GitHub:
     def __init__(self):
         self._client = urllib.request.build_opener(NoRedirect())
 
-    def get(self, path, *, public_probe=False):
+    def get(self, path):
         need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
-        where = read_subject(path)
+        request_subject = read_subject(path)
         headers = {"User-Agent": "FixLog/0.1", "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28"}
         token = os.getenv("FIXLOG_GITHUB_TOKEN")
-        if token and not public_probe:
+        if token:
             headers["Authorization"] = "Bearer " + token
         try:
             req = urllib.request.Request("https://api.github.com" + path, headers=headers)
             with self._client.open(req, timeout=30) as resp:
                 data = resp.read(16 * 1024 * 1024 + 1)
-                need(len(data) <= 16 * 1024 * 1024, f"GitHub response too large for {where}; nothing was published.")
+                need(len(data) <= 16 * 1024 * 1024,
+                     f"GitHub response too large for {request_subject}; nothing was published.")
                 nxt = any(re.search(r';\s*rel="next"(?:;|$)', part.strip())
                           for part in resp.headers.get("Link", "").split(","))
                 return json.loads(data), nxt
         except urllib.error.HTTPError as exc:
-            message = f"GitHub returned HTTP {exc.code} for {where}"
-            if exc.code in (301, 404, 410):
-                raise MissingArtifact(message + ".") from None
-            raise Problem(message + "; check public access, rate limit or configuration.") from None
+            status_message = f"GitHub returned HTTP {exc.code} for {request_subject}"
+            if exc.code in (301, 404, 410) or exc.code == 422 and "/commits/" in path:
+                raise MissingArtifact(status_message + ".") from None
+            if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
+                raise Problem(f"GitHub's request limit is used up (reading {request_subject}). Nothing was written. "
+                              "Try again later"
+                              + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")) from None
+            raise Problem(status_message + "; check public access, rate limit or configuration.") from None
         except Problem:
             raise
         except (OSError, ValueError, http.client.HTTPException) as exc:
-            raise Problem(f"Unable to read a complete GitHub response for {where}.") from exc
+            raise Problem(f"Unable to read a complete GitHub response for {request_subject}.") from exc
+
+
+class PrivateRepository(Problem):
+    """GitHub says that the repository is private, though a token could read it."""
 
 
 def public_repo(api, r):
-    data, _ = api.get("/repos/" + r, public_probe=True)
+    """GitHub's own private and visibility fields decide, also when a token could read more."""
+    data, _ = api.get("/repos/" + r)
+    if isinstance(data, dict) and data.get("private") is True:
+        raise PrivateRepository("Public repository identity or visibility could not be confirmed.")
     need(isinstance(data, dict) and data.get("private") is False and data.get("visibility") == "public"
          and str(data.get("full_name")).lower() == r and type(data.get("id")) is int
          and data["id"] > 0 and type(data.get("fork")) is bool and isinstance(data.get("default_branch"), str)
@@ -110,66 +127,121 @@ def author_id(row):
 
 
 def profile_id(api, user):
-    obj, _ = api.get("/users/" + user, public_probe=True)
+    obj, _ = api.get("/users/" + user)
+    need(not isinstance(obj, dict) or obj.get("type") != "Organization",
+         f'"{user}" is an organization, and FixLog lists one person\'s fixes. Set "user" to that person\'s login.')
     need(isinstance(obj, dict) and str(obj.get("login")).lower() == user and obj.get("type") == "User"
          and type(obj.get("id")) is int and obj["id"] > 0, "Unable to establish the profile account identity.")
     return obj["id"]
 
 
-def search(api, r, user, kind, since, uid=None, closing_mentions=None, other_mentions=None):
-    uid = profile_id(api, user) if uid is None else uid
-    commits = kind == "@"
-    endpoint = "commits" if commits else "issues"
-    qual = "" if commits else (" is:pr" if kind == "!" else " is:issue")
-    criterion = {"@": "author-date", "#": "created", "!": "updated"}[kind]
-    if since:
-        qual += f" {criterion}:>={since}"
-    query = f"repo:{r} author:{user}{qual}"
-    result = set()
-    expected = None
+def complete_search(api, endpoint, query, sort):
+    """Every item GitHub finds, once each. A search that GitHub cuts short is an error, not a smaller result."""
+    items_by_url = {}
+    total_count = None
     for page in range(1, 11):
-        qs = urllib.parse.urlencode({"q": query, "sort": criterion,
-                                     "order": "asc", "per_page": 100, "page": page})
-        body, nxt = api.get(f"/search/{endpoint}?{qs}")
-        need(isinstance(body, dict) and body.get("incomplete_results") is False
-             and type(body.get("total_count")) is int and 0 <= body["total_count"] < 1000
-             and isinstance(body.get("items"), list) and len(body["items"]) <= 100,
+        parameters = urllib.parse.urlencode({"q": query, "sort": sort, "order": "asc", "per_page": 100, "page": page})
+        answer, has_next_page = api.get(f"/search/{endpoint}?{parameters}")
+        need(isinstance(answer, dict) and answer.get("incomplete_results") is False
+             and type(answer.get("total_count")) is int and 0 <= answer["total_count"] < 1000
+             and isinstance(answer.get("items"), list) and len(answer["items"]) <= 100,
              "Search incomplete or at the API result cap; narrow 'since' and retry. History was not replaced.")
-        if expected is None:
-            expected = body["total_count"]
-        need(expected == body["total_count"], "Search changed during pagination; retry.")
-        for item in body["items"]:
+        if total_count is None:
+            total_count = answer["total_count"]
+        need(total_count == answer["total_count"], "Search changed during pagination; retry.")
+        for item in answer["items"]:
             need(isinstance(item, dict), "Malformed search item.")
-            if commits:
-                ident = item.get("sha")
-                need(isinstance(ident, str) and SHA.fullmatch(ident), "Invalid commit result.")
-                repo_info = item.get("repository")
-                need(isinstance(repo_info, dict) and str(repo_info.get("full_name")).lower() == r,
-                     "Wrong repository in commit search.")
-            else:
-                number = item.get("number")
-                need(type(number) is int and number > 0 and ("pull_request" in item) == (kind == "!"),
-                     "Mismatched issue or pull request result.")
-                ident = str(number)
-            key = r + kind + ident
-            need(str(item.get("html_url")).lower() == url(key) and author_id(item) == uid,
-                 "Search returned a different artifact or author; retry.")
-            result.add(key)
-            if closing_mentions is not None and kind in "!@":
-                commit = item.get("commit")
-                text = item.get("body") if kind == "!" else commit.get("message") if isinstance(commit, dict) else None
-                found_issues = hinted_issues(r, text)
-                if found_issues:
-                    closing_mentions.setdefault(key, set()).update(found_issues)
-                if other_mentions is not None and kind == "!":
-                    suggested = referenced_issues(r, text) - found_issues
-                    if suggested:
-                        other_mentions.setdefault(key, set()).update(suggested)
-        if not nxt:
-            need(len(result) == expected, "Incomplete search pagination; history was not replaced.")
-            return result
-        need(bool(body["items"]), "Empty intermediate search page.")
+            items_by_url[str(item.get("html_url")).lower()] = item
+        if not has_next_page:
+            need(len(items_by_url) == total_count, "Incomplete search pagination; history was not replaced.")
+            return items_by_url
+        need(bool(answer["items"]), "Empty intermediate search page.")
     raise Problem("Search pagination exceeded the supported bound.")
+
+
+def search_scope(source):
+    """The search terms for one repository, or for all public ones of an owner."""
+    owner = wildcard_owner(source)
+    return f"user:{owner} is:public" if owner else f"repo:{source}"
+
+
+def found_repository(artifact_url, source):
+    """The repository in a found item's address, which has to be one that the search asked for."""
+    repository = "/".join(artifact_url.removeprefix("https://github.com/").split("/")[:2])
+    need(repo(repository) and is_tracked(repository, [source]), "Search returned a repository that wasn't asked for.")
+    return repository
+
+
+def search(api, source, user, kind, since, uid=None, closing_mentions=None, other_mentions=None):
+    """The user's issues, pull requests or commits in a source, noting which issues their texts name."""
+    uid = profile_id(api, user) if uid is None else uid
+    searches_commits = kind == "@"
+    extra_terms = "" if searches_commits else (" is:pr" if kind == "!" else " is:issue")
+    date_term = {"@": "author-date", "#": "created", "!": "updated"}[kind]
+    if since:
+        extra_terms += f" {date_term}:>={since}"
+    items_by_url = complete_search(api, "commits" if searches_commits else "issues",
+                                   f"{search_scope(source)} author:{user}{extra_terms}", date_term)
+    found_refs = set()
+    for artifact_url, item in items_by_url.items():
+        repository = found_repository(artifact_url, source)
+        if searches_commits:
+            sha_or_number = item.get("sha")
+            need(isinstance(sha_or_number, str) and SHA.fullmatch(sha_or_number), "Invalid commit result.")
+            commit_repository = item.get("repository")
+            need(isinstance(commit_repository, dict) and str(commit_repository.get("full_name")).lower() == repository,
+                 "Wrong repository in commit search.")
+        else:
+            number = item.get("number")
+            need(type(number) is int and number > 0 and ("pull_request" in item) == (kind == "!"),
+                 "Mismatched issue or pull request result.")
+            sha_or_number = str(number)
+        ref = repository + kind + sha_or_number
+        need(artifact_url == url(ref) and author_id(item) == uid,
+             "Search returned a different artifact or author; retry.")
+        found_refs.add(ref)
+        if closing_mentions is not None and kind in "!@":
+            commit = item.get("commit")
+            text = item.get("body") if kind == "!" else commit.get("message") if isinstance(commit, dict) else None
+            found_issues = hinted_issues(repository, text)
+            if found_issues:
+                closing_mentions.setdefault(ref, set()).update(found_issues)
+            if other_mentions is not None and kind == "!":
+                other_issues = referenced_issues(repository, text) - found_issues
+                if other_issues:
+                    other_mentions.setdefault(ref, set()).update(other_issues)
+    return found_refs
+
+
+def commits_that_closed_bugs(api, source, uid, allowed_bug_labels, since, closing_mentions):
+    """The user's commits that GitHub names as closing a bug in a source, noting the issue each one closed.
+
+    An owner's repositories can hold more commits than a search returns, so this starts from the closed bugs.
+    """
+    if not allowed_bug_labels:
+        return set()
+    labels = ",".join(f'"{label}"' for label in sorted(allowed_bug_labels))
+    closed_since = f" closed:>={since}" if since else ""
+    closed_bugs = complete_search(
+        api, "issues", f"{search_scope(source)} is:issue is:closed reason:completed label:{labels}{closed_since}", "created")
+    found_refs = set()
+    for artifact_url, item in sorted(closed_bugs.items()):
+        repository = found_repository(artifact_url, source)
+        issue = f"{repository}#{item.get('number')}"
+        need(artifact_url == url(issue), "Search returned a different artifact or author; retry.")
+        try:
+            latest_close, _, _ = issue_timeline(api, issue, utc_moment)
+            closing_sha = latest_close and closing_commit_sha(repository, latest_close, utc_moment(item.get("closed_at")))
+            if not closing_sha:
+                continue
+            commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
+        except MissingArtifact:
+            continue  # Moved, deleted or made private since GitHub built its search index.
+        if author_id(commit) == uid and issue in hinted_issues(repository, commit["commit"].get("message")):
+            change = f"{repository}@{closing_sha}"
+            closing_mentions.setdefault(change, set()).add(issue)
+            found_refs.add(change)
+    return found_refs
 
 
 def tip_of(api, r, info):
@@ -243,13 +315,13 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
             "sha": ident}
 
 
-def configured_repo_metadata(api, r):
-    """GitHub's record of a repository listed in fixlog.json; if it isn't public under that name, say what to do."""
+def named_repository_facts(api, repository):
+    """GitHub's record of a repository named in the settings or an entry, or an error that says what to do."""
     try:
-        return public_repo(api, r)
+        return public_repo(api, repository)
     except MissingArtifact:
-        raise Problem(f"{r} isn't public under this name any more. If it was renamed, use the new name throughout "
-                      "fixlog.json. If it is gone or private, remove it and its entries. Nothing was changed.") from None
+        raise Problem(f"{repository} isn't public under this name any more. If it was renamed, use the new name in the "
+                      "settings and entries. If it is gone or private, remove it and its entries. Nothing was changed.") from None
 
 
 def collect(api, config, previous=None):
@@ -258,55 +330,73 @@ def collect(api, config, previous=None):
     previous = previous or {}
     uid = profile_id(api, user)
     need(previous.get("user_id", uid) == uid, "Profile login now identifies a different account; previous history was not replaced.")
-    repos = config["repositories"]
-    # Authorization credentials, if present, are never used to decide that a source is public.
-    metadata = {r: configured_repo_metadata(api, r) for r in sorted(repos)}
-    next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
-    found = set()
+    sources = config["repositories"]
+    excluded = set(config["exclude"])
+    refs_in_entries = set()
+    for entry in config["entries"]:
+        if subject(entry) not in excluded:
+            refs_in_entries.add(subject(entry))
+            for link in entry["implementations"]:
+                refs_in_entries.add(link["ref"])
+                if "reverted_by" in link:
+                    refs_in_entries.add(link["reverted_by"])
+    named_repositories = {source for source in sources if not wildcard_owner(source)}
+    named_repositories |= {ref_parts(ref)[0] for ref in refs_in_entries}
+    metadata = {repository: named_repository_facts(api, repository) for repository in sorted(named_repositories)}
+    found_refs = set()
     closing_mentions, other_mentions = {}, {}
-    known = previous.get("repos", {})
-    for r, info in metadata.items():
-        need(r not in known or known[r]["id"] == info["id"], "Repository identity changed; review before replacing history.")
-        next_state["repos"][r] = {k: info[k] for k in ("id", "fork")}
-        for kind in "#!@":
-            found.update(search(api, r, user, kind, config.get("since"), uid, closing_mentions, other_mentions))
+    for source in sorted(sources):
+        for kind in "#!" if wildcard_owner(source) else "#!@":
+            found_refs.update(search(api, source, user, kind, config.get("since"), uid, closing_mentions, other_mentions))
+        if wildcard_owner(source):
+            found_refs.update(commits_that_closed_bugs(
+                api, source, uid, bug_labels(config), config.get("since"), closing_mentions))
+    # Of an owner's repositories, read only those with a link to check. Forks and private ones can't earn credit.
+    linked_repositories = {ref_parts(ref)[0] for ref in [*closing_mentions, *other_mentions, *previous.get("auto", {})]}
+    for repository in sorted(linked_repositories - named_repositories):
+        if is_tracked(repository, sources):
+            with contextlib.suppress(MissingArtifact, PrivateRepository):
+                repository_facts = public_repo(api, repository)
+                if not repository_facts["fork"]:
+                    metadata[repository] = repository_facts
+    for mentions in (closing_mentions, other_mentions):
+        for ref in [ref for ref in mentions if ref_parts(ref)[0] not in metadata]:
+            del mentions[ref]
+    next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
+    earlier_repositories = previous.get("repos", {})
+    for repository, repository_facts in metadata.items():
+        need(repository not in earlier_repositories or earlier_repositories[repository]["id"] == repository_facts["id"],
+             "Repository identity changed; review before replacing history.")
+        next_state["repos"][repository] = {name: repository_facts[name] for name in ("id", "fork")}
     # Earlier discoveries are historical candidates, not claims of present integration.
     if previous.get("user_id") == uid:
-        found.update(k for k in previous.get("candidates", []) if ref_parts(k)[0] in repos)
-    excluded = set(config["exclude"])
-    next_state["candidates"] = sorted(found - excluded)
-    selected = [e for e in config["entries"] if subject(e) not in excluded]
-    needed = set()
-    for e in selected:
-        needed.add(subject(e))
-        for impl in e["implementations"]:
-            needed.add(impl["ref"])
-            if "reverted_by" in impl:
-                needed.add(impl["reverted_by"])
+        found_refs.update(previous.get("candidates", []))
+    next_state["candidates"] = sorted(ref for ref in found_refs - excluded if ref_parts(ref)[0] in metadata)
     tips, observed, issues, pulls = {}, {}, {}, {}
 
-    def observe(k, *, optional=False):
-        if k not in observed:
-            fact = artifact(api, k, uid, metadata[ref_parts(k)[0]], tips, issues=issues, pulls=pulls, optional=optional)
-            old = previous.get("items", {}).get(k, {})
-            if fact and fact["state"] == "open" and "#" in k and old.get("state") in ("closed", "reopened"):
-                fact["state"] = "reopened"
-            observed[k] = fact
-        return observed[k]
+    def observe(ref, *, optional=False):
+        if ref not in observed:
+            facts = artifact(api, ref, uid, metadata[ref_parts(ref)[0]], tips, issues=issues, pulls=pulls, optional=optional)
+            saved_facts = previous.get("items", {}).get(ref, {})
+            if facts and facts["state"] == "open" and "#" in ref and saved_facts.get("state") in ("closed", "reopened"):
+                facts["state"] = "reopened"
+            observed[ref] = facts
+        return observed[ref]
 
-    for k in sorted(needed):
-        next_state["items"][k] = observe(k)
+    for ref in sorted(refs_in_entries):
+        next_state["items"][ref] = observe(ref)
     next_state["auto"], next_state["suggestions"] = {}, []
     discover_links(api, config, next_state, previous, closing_mentions, other_mentions, observe, issues, pulls, utc_moment)
     for key in ("auto", "suggestions"):
         if not next_state[key]:
             del next_state[key]
-    for r, original in metadata.items():
-        current = public_repo(api, r)
-        if r in tips:
-            need(tip_of(api, r, current) == tips[r], "Default branch moved during synchronization; retry.")
-            next_state["repos"][r]["default_tip"] = tips[r]
-        need(all(current[k] == original[k] for k in ("id", "fork", "default_branch")),
+    for repository, first_facts in metadata.items():
+        current_facts = public_repo(api, repository)
+        if repository in tips:
+            need(tip_of(api, repository, current_facts) == tips[repository],
+                 "Default branch moved during synchronization; retry.")
+            next_state["repos"][repository]["default_tip"] = tips[repository]
+        need(all(current_facts[name] == first_facts[name] for name in ("id", "fork", "default_branch")),
              "Public repository identity or default branch changed during synchronization.")
     need(profile_id(api, user) == uid, "Profile changed during synchronization; retry.")
     return next_state

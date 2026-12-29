@@ -47,13 +47,13 @@ class API:
         self.repo_end = None
         self.uid = 7
 
-    def get(self, path, *, public_probe=False):
-        self.calls.append((path, public_probe))
+    def get(self, path):
+        self.calls.append(path)
         if path == "/users/octo":
             return {"login": "octo", "id": self.uid, "type": "User"}, False
         base = "/repos/" + REPO
         if path == base:
-            n = self.calls.count((path, public_probe))
+            n = self.calls.count(path)
             return deepcopy((self.repo_end if n > 1 else None) or self.repo), False
         if path.startswith("/search/"):
             q = parse_qs(urlsplit(path).query)
@@ -132,7 +132,6 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.assertEqual(result, self.outputs())
         self.assertEqual(authored, (self.root/"fixlog.json").read_bytes())
-        self.assertTrue(all(anon for path, anon in self.api.calls if path == "/repos/"+REPO))
 
     def test_no_issue_only_attribution(self):
         self.api.pulls[9] = pr(9, "someone-else")
@@ -180,8 +179,8 @@ class Run(unittest.TestCase):
         self.assertNotIn("#999", doc)
         self.assertNotIn("unconfigured", doc)
         self.assertNotIn("#6", doc)
-        self.assertIn((f"/repos/{REPO}/issues/999", False), self.api.calls)
-        self.assertFalse(any("octo/unconfigured" in path for path, _ in self.api.calls))
+        self.assertIn(f"/repos/{REPO}/issues/999", self.api.calls)
+        self.assertFalse(any("octo/unconfigured" in path for path in self.api.calls))
 
     def test_opt_out(self):
         self.config["exclude"] = [REPO+"#4", REPO+"#5"]
@@ -206,23 +205,32 @@ class Run(unittest.TestCase):
         self.cli("sync", rc=2)
         self.assertEqual(before, self.outputs())
 
+    def test_a_repository_that_github_does_not_call_public_is_refused_even_if_it_can_be_read(self):
+        public = dict(self.api.repo)
+        for answer in ({"private": True, "visibility": "private"}, {"private": True, "visibility": "internal"},
+                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}):
+            with self.subTest(answer=answer):
+                self.api.repo = {**public, **answer}
+                self.assertIn("visibility could not be confirmed", self.cli("sync", rc=2))
+                self.assertFalse((self.root/"README.md").exists() or (self.root/"data").exists())
+
     def test_a_repository_that_left_public_view_is_named_with_the_way_out(self):
         self.cli("sync")
         original = self.outputs()
         original_get, status = self.api.get, 404
-        def get(path, *, public_probe=False):
+        def get(path):
             if path == f"/repos/{REPO}":
                 raise MissingArtifact(f"GitHub returned HTTP {status} for {REPO}.")
-            return original_get(path, public_probe=public_probe)
+            return original_get(path)
         with patch.object(self.api, "get", side_effect=get):
             for status in (301, 404):
                 error = self.cli("sync", rc=2)
                 self.assertIn(f"{REPO} isn't public under this name any more", error)
-                self.assertIn("use the new name throughout fixlog.json", error)
+                self.assertIn("use the new name in the settings and entries", error)
                 self.assertEqual(self.outputs(), original)
 
     def test_an_entry_outside_the_tracked_repositories_names_the_repository(self):
-        for link, message in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in "repositories" in fixlog.json'),
+        for link, message in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in the "repositories" setting'),
                               (REPO+"#2", REPO+"#2 is the wrong kind of link here")):
             with self.subTest(link=link):
                 self.config["entries"] = [{"issue": REPO+"#1", "title": "A bug",
@@ -297,7 +305,7 @@ class Run(unittest.TestCase):
             self.api.tip = tip
             self.assertIn("the saved observations did not change", self.sync_on(when))
             self.assertEqual(self.outputs(), original)
-            self.assertIn((f"/repos/{REPO}/compare/{SHA}...{tip}?per_page=1", False), self.api.calls)
+            self.assertIn(f"/repos/{REPO}/compare/{SHA}...{tip}?per_page=1", self.api.calls)
         self.sync_on("2027-01-01")
         refreshed = self.outputs()
         saved = json.loads(refreshed[0])
@@ -581,6 +589,37 @@ class Run(unittest.TestCase):
         self.cli("check")
         self.cli("review")
         self.cli("today")
+
+    def test_settings_written_by_hand_get_a_message_that_says_what_to_fix(self):
+        path = self.root/"fixlog.json"
+        good = path.read_text()
+        missing_comma = '{\n  "version": 1\n  "user": "octo"\n}\n'
+        for text, expected in ((None, "There is no fixlog.json"), (missing_comma, "fixlog.json isn't valid JSON: line 3"),
+                               (good.replace('"octo"', '"Octo"'), "lowercase")):
+            with self.subTest(expected=expected):
+                path.unlink(missing_ok=True) if text is None else path.write_text(text)
+                for cmd in ("sync", "build", "check", "today", "review"):
+                    message = self.cli(cmd, rc=2)
+                    self.assertIn(expected, message)
+                    self.assertNotIn(str(self.root), message)
+        self.assertEqual(self.api.calls, [])
+
+    def test_files_that_change_during_a_sync_are_not_overwritten(self):
+        self.cli("sync")
+        for name in ("fixlog.json", "data/records.json"):
+            with self.subTest(name=name):
+                path, original_get = self.root/name, self.api.get
+                content = path.read_text()
+
+                def change_the_file_and_get(github_path):
+                    path.write_text(content + "\n")
+                    return original_get(github_path)
+
+                readme = (self.root/"README.md").read_bytes()
+                with patch.object(self.api, "get", side_effect=change_the_file_and_get):
+                    self.assertIn("changed during processing", self.cli("sync", rc=2))
+                self.assertEqual((path.read_text(), (self.root/"README.md").read_bytes()), (content + "\n", readme))
+                path.write_text(content)
 
     def test_corrupt_snapshot_is_not_described_as_missing(self):
         self.cli("sync")

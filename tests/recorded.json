@@ -61,5 +61,18 @@
         "full_name": "jguida941/NodePad"
       }
     }
+  },
+  "anonymous limit used up": {
+    "status": 403,
+    "headers": {
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-used": "60",
+      "x-ratelimit-resource": "core"
+    }
+  },
+  "commit that is gone": {
+    "status": 422,
+    "message": "No commit found for SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   }
 }

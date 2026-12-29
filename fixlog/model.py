@@ -60,10 +60,36 @@ def keys(value, required, optional=()):
          "Missing, unknown or malformed record field.")
 
 
+def without_github_address(text):
+    """What follows github.com in a pasted link or clone address, in lowercase and without a closing slash."""
+    return re.sub(r"^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:)", "", text.strip().lower()).rstrip("/")
+
+
+def normalize_github_login(text):
+    """The login in what people paste: a login, an @login or a profile link."""
+    return without_github_address(text).removeprefix("@")
+
+
+def normalize_repository_name(text):
+    """The owner/name in what people paste: a name, a repository link or a clone address ending in .git."""
+    return without_github_address(text).removesuffix(".git")
+
+
+def wildcard_owner(source):
+    """The owner's login if a "repositories" value is OWNER/*, which means all their public repositories."""
+    owner = source.removesuffix("/*") if isinstance(source, str) and source.endswith("/*") else None
+    return owner if login(owner) else None
+
+
+def is_tracked(repository, sources):
+    """Whether the "repositories" values name this repository or cover all repositories of its owner."""
+    return repository in sources or repository.split("/")[0] + "/*" in sources
+
+
 def scoped(key, repos, kinds="#!@"):
     r, k, _ = ref_parts(key)
     need(k in kinds, f"{key} is the wrong kind of link here.")
-    need(r in repos, f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
+    need(is_tracked(r, repos), f"{key} is in {r}, which isn't in the \"repositories\" setting.")
     return key
 
 
@@ -188,12 +214,13 @@ def configuration(c):
     need(isinstance(labels, list) and all(text_value(label, 80) for label in labels),
          "Bug labels must be a list of public issue label names.")
     need(len(labels) == len(bug_labels(c)), "Duplicate bug labels.")
-    need(type(c["version"]) is int and c["version"] == 1 and login(c["user"]), "Invalid configuration version or user.")
+    need(type(c["version"]) is int and c["version"] == 1, 'The configuration needs "version": 1.')
+    need(login(c["user"]), 'The "user" must be a GitHub login in lowercase, without the @.')
     repos = c["repositories"]
-    need(isinstance(repos, list) and all(repo(r) for r in repos) and len(set(repos)) == len(repos),
-         "Repositories must be unique, lowercase owner/name strings.")
+    need(isinstance(repos, list) and all(repo(r) or wildcard_owner(r) for r in repos) and len(set(repos)) == len(repos),
+         "Repositories must be unique, lowercase owner/name strings, or owner/* for all public ones of an owner.")
     if "since" in c:
-        need(day(c["since"]), "Invalid discovery start date.")
+        need(day(c["since"]), 'The "since" date must look like 2026-01-31.')
     excludes = c["exclude"]
     need(isinstance(excludes, list) and all(scoped(x, repos) for x in excludes)
          and len(set(excludes)) == len(excludes), "Invalid exclusions.")
@@ -242,12 +269,13 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted"))
+    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted", "workflow"))
     need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
     need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")
-    need(isinstance(s["repos"], dict) and set(s["repos"]) == set(c["repositories"]),
+    need(isinstance(s["repos"], dict) and all(is_tracked(r, c["repositories"]) for r in s["repos"])
+         and all(source in s["repos"] or wildcard_owner(source) for source in c["repositories"]),
          "Repository selection changed: sync before building.")
     for meta in s["repos"].values():
         keys(meta, ("id", "fork"), ("default_tip",))
