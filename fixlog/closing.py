@@ -71,7 +71,7 @@ def closing_event(api, issue, closed_at, utc_moment):
 def discover_links(api, config, state, previous, hints, observe, issues, utc_moment):
     """Return neutral suggestions plus records with exact same-repository GitHub closure evidence."""
     exclude = set(config["exclude"])
-    manual = {subject(e) for e in config["entries"]}
+    manual = {subject(e) for e in config["entries"] if e["implementations"]}
     allowed = bug_labels(config)
     by_issue = defaultdict(set)
     # An exact previously observed closure is a reason to look again, not stale credit.

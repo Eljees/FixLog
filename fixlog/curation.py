@@ -20,7 +20,7 @@ def target(value, repositories, kinds="#!@"):
 
 
 def edit(original, args):
-    """Return a validated configuration. Existing text and relationship meanings are not replaced."""
+    """Return a validated configuration with only explicitly requested edits."""
     result = deepcopy(original)
     repos = result["repositories"]
     key = target(args.target, repos)
@@ -43,19 +43,21 @@ def edit(original, args):
     for pref in DETAILS:
         value = getattr(args, pref)
         if value is not None:
-            need(pref not in entry or entry[pref] == value,
-                 f"Existing {pref} would change; edit fixlog.json directly to replace it.")
             entry[pref] = value
-    links = {row["ref"]: row["relation"] for row in entry["implementations"]}
-    new_links = []
+    requested = {}
     for relation in RELATIONS:
         for value in getattr(args, relation):
             change = target(value, repos, "!@")
-            need(change not in links or links[change] == relation,
-                 "Conflicting implementation relationship; edit fixlog.json directly to replace it.")
-            if change not in links:
-                links[change] = relation
-                new_links.append({"ref": change, "relation": relation})
+            need(change not in requested or requested[change] == relation,
+                 "Conflicting implementation relationships in one command.")
+            requested[change] = relation
+    links = {row["ref"]: row for row in entry["implementations"]}
+    new_links = []
+    for change, relation in requested.items():
+        if change in links:
+            links[change]["relation"] = relation
+        else:
+            new_links.append({"ref": change, "relation": relation})
     if new_links:
         entry["implementations"] = sorted(entry["implementations"] + new_links, key=lambda row: row["ref"])
     return configuration(result)

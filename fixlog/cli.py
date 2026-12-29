@@ -133,11 +133,9 @@ def run(args, api=None):
         print("\n".join(missing) if missing else "No uncurated discoveries.")
         suggestions = review_suggestions(c, state)
         if suggestions:
-            print("\nSuggested public links (not confirmed; the command records a reference):")
+            print("\nSuggested public links (not confirmed; replace the empty title before running):")
             for row in suggestions:
-                number = ref_parts(row["issue"])[2]
-                print(shlex.join(["fixlog", "add", row["issue"], "--title", f"Public issue #{number}",
-                                  "--reference", row["ref"]]))
+                print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
         return 0
     if args.command == "check":
         state = validate_state(c, read(state_path))

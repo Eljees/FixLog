@@ -32,9 +32,9 @@ Configure the public repositories you want to cover. FixLog uses standalone clos
 
 For automatic inclusion, the issue must be closed as completed and have an allowed public bug label. The latest unambiguous GitHub closure event must identify the same public commit and closing instant as the current issue. The change must be attributable to your numeric GitHub account ID and still present on the non-fork repository's default branch. The person closing or merging it can be someone else.
 
-The default label is `bug`. Set `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to use other public labels, or `[]` to disable automatic rows. The names are case insensitive. An existing manual entry or exclusion wins over automatic discovery. Confirmed rows link the GitHub API event that supports them. The exact GitHub-recorded closure is not a claim of full semantic coverage or independent verification. FixLog cannot infer semantic reversals; use a curated reversal or exclusion where you know about one.
+The default label is `bug`. Set `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to use other public labels, or `[]` to disable automatic rows. The names are case insensitive. A manually linked change or exclusion overrides automatic discovery. A title or note alone keeps GitHub’s closing evidence. Confirmed rows link the GitHub API event that supports them. The exact GitHub-recorded closure is not a claim of full semantic coverage or independent verification. FixLog cannot infer semantic reversals; use a curated reversal or exclusion where you know about one.
 
-GitHub can omit the closing commit or return different timestamps for an otherwise genuine PR closure. FixLog doesn't guess based on timing or a PR's wording. These cases stay out of the counts. `fixlog review` offers a copyable `add` command with a neutral issue-number title. Use the linked issue to choose your own title. It records a reference by default; choose `--full` or `--partial` instead only after checking the relationship. The same limitation applies if a change or link isn't in GitHub's search results.
+GitHub can omit the closing commit or return different timestamps for an otherwise genuine PR closure. FixLog doesn't guess based on timing or a PR's wording. These cases stay out of the counts. `fixlog review` offers an `add` command with an empty title. Fill in the title using the public issue before running it. It records a reference by default; choose `--full` or `--partial` instead only after checking the relationship. The same limitation applies if a change or link isn't in GitHub's search results.
 
 FixLog rechecks previously bound pairs even if a PR description changes. Automatic rows reflect current exact evidence; a reopen or an unbound re-close can remove one from the view. Git history preserves earlier snapshots. A failed or visibly incomplete timeline read leaves the previous files intact instead of replacing them with a partial result.
 
@@ -49,7 +49,7 @@ fixlog sync
 fixlog check
 ```
 
-Use `--full`, `--partial`, or `--reference` for a change. Each may be repeated. Adding another change to an existing entry needs no title and retains its prose. Quoting IDs prevents the shell from interpreting `!`. Add and exclude only change `fixlog.json`; run sync and check before committing. Repeating the same edit does nothing. To replace existing editorial text or change a relationship, edit the JSON deliberately.
+Use `--full`, `--partial`, or `--reference` for a change. Each may be repeated. Adding another change to an existing entry needs no title and retains its prose. Quoting IDs prevents the shell from interpreting `!`. Add and exclude only change `fixlog.json`; run sync and check before committing. Repeating the same edit does nothing. To change a title or the relationship to a named change, run `add` again with the new value. Omitted fields are kept.
 
 ```sh
 fixlog exclude 'example/project#42'

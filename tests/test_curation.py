@@ -73,8 +73,8 @@ class Journal(unittest.TestCase):
         self.cmd("sync")
         before = self.files()
         for args in (
-            ("add", REPO+"#4", "--partial", REPO+"!9"),
-            ("add", REPO+"#4", "--title", "Replace something I curated"),
+            ("add", REPO+"#4", "--partial", REPO+"!9", "--full", BASE+"/pull/9"),
+            ("add", REPO+"#4", "--title", "", "--full", REPO+"!10"),
             ("add", REPO+"#4", "--full", "another/repo!6"),
             ("add", REPO+"#4", "--full", "https://github.com.example.com/" + REPO + "/pull/9"),
             ("exclude", REPO+"!9"),
@@ -82,6 +82,23 @@ class Journal(unittest.TestCase):
             with self.subTest(args=args):
                 self.cmd(*args, rc=2)
                 self.assertEqual(before, self.files())
+
+    def test_explicit_replacements_keep_omitted_fields_and_other_links(self):
+        self.cmd("add", REPO+"#4", "--title", "Old title", "--reference", REPO+"!9",
+                 "--reference", REPO+"!10", "--description", "Keep this note.", "--category", "Timing", "--featured")
+        self.cmd("sync")
+        self.assertNotIn(b"**Merged**", self.readme.read_bytes())
+        previous = self.files()
+        self.cmd("add", REPO+"#4", "--title", "Reviewed title", "--full", BASE+"/pull/9")
+        self.assertEqual(self.files()[1:], previous[1:])
+        self.cmd("build")
+        self.cmd("check")
+        entry = json.loads(self.cfg.read_bytes())["entries"][0]
+        self.assertEqual(entry["title"], "Reviewed title")
+        self.assertEqual([entry["description"], entry["category"], entry["featured"]], ["Keep this note.", "Timing", True])
+        self.assertEqual({i["ref"]: i["relation"] for i in entry["implementations"]},
+                         {REPO+"!9": "full", REPO+"!10": "reference"})
+        self.assertIn(b"**Merged**", self.readme.read_bytes())
 
     def test_exclusion_only_hides_named_subject_and_is_reversible(self):
         self.cmd("add", REPO+"#4", "--title", "First issue", "--description", "Retained.", "--full", REPO+"!9")

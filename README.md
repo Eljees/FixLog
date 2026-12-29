@@ -29,7 +29,7 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 
 | Date (UTC) | Project | Record | Status |
 | --- | --- | --- | --- |
-| 2026-12-28 | jguida941/pysort-visualizer | [Public issue \#1](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged |
 | 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged |
 | 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged |
@@ -37,7 +37,7 @@ Records with a qualifying change, grouped by their latest recorded date (UTC). O
 <details>
 <summary>Show source links and notes</summary>
 
-### Public issue \#1
+### Playback and benchmark timing were conflated
 
 **On default branch** · 2026-12-28 UTC · Issue closed
 

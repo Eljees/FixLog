@@ -1,19 +1,8 @@
 {
-  "version": 1,
-  "user": "jguida941",
-  "since": "2026-11-29",
-  "repositories": [
-    "hypothesisworks/hypothesis",
-    "jguida941/dijkstra-dashboard",
-    "jguida941/pysort-visualizer"
-  ],
-  "exclude": [],
   "entries": [
     {
-      "issue": "jguida941/dijkstra-dashboard#6",
-      "title": "A* could select a more expensive route at small coordinate scales",
-      "description": "Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.",
       "category": "Algorithm correctness",
+      "description": "Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.",
       "featured": true,
       "implementations": [
         {
@@ -25,21 +14,21 @@
           "relation": "reference"
         }
       ],
+      "issue": "jguida941/dijkstra-dashboard#6",
       "regression_tests": [
         {
           "implementation": "jguida941/dijkstra-dashboard!16",
-          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98",
-          "path": "tests/core/test_astar_order.py",
           "lines": [
             27,
             44
-          ]
+          ],
+          "path": "tests/core/test_astar_order.py",
+          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
         }
-      ]
+      ],
+      "title": "A* could select a more expensive route at small coordinate scales"
     },
     {
-      "issue": "jguida941/dijkstra-dashboard#11",
-      "title": "A rejected run left the previous route on screen",
       "category": "State management",
       "description": "The interface could keep displaying an old path and active timeline after it rejected a new run.",
       "implementations": [
@@ -52,21 +41,21 @@
           "relation": "reference"
         }
       ],
+      "issue": "jguida941/dijkstra-dashboard#11",
       "regression_tests": [
         {
           "implementation": "jguida941/dijkstra-dashboard!16",
-          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98",
-          "path": "tests/ui/test_run_transition.py",
           "lines": [
             31,
             50
-          ]
+          ],
+          "path": "tests/ui/test_run_transition.py",
+          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
         }
-      ]
+      ],
+      "title": "A rejected run left the previous route on screen"
     },
     {
-      "issue": "hypothesisworks/hypothesis#4992",
-      "title": "Shared strategies treated valid falsy keys as missing",
       "category": "Property testing",
       "description": "Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.",
       "featured": true,
@@ -75,7 +64,23 @@
           "ref": "hypothesisworks/hypothesis!4993",
           "relation": "full"
         }
-      ]
+      ],
+      "issue": "hypothesisworks/hypothesis#4992",
+      "title": "Shared strategies treated valid falsy keys as missing"
+    },
+    {
+      "implementations": [],
+      "issue": "jguida941/pysort-visualizer#1",
+      "title": "Playback and benchmark timing were conflated"
     }
-  ]
+  ],
+  "exclude": [],
+  "repositories": [
+    "hypothesisworks/hypothesis",
+    "jguida941/dijkstra-dashboard",
+    "jguida941/pysort-visualizer"
+  ],
+  "since": "2026-11-29",
+  "user": "jguida941",
+  "version": 1
 }

@@ -93,12 +93,44 @@ class Closure(unittest.TestCase):
         review = self.cli("review")
         shell = next(line for line in review.splitlines() if line.startswith("fixlog add "))
         arguments = shlex.split(shell)
-        self.assertEqual(arguments, ["fixlog", "add", REPO+"#4", "--title", "Public issue #4",
+        self.assertEqual(arguments, ["fixlog", "add", REPO+"#4", "--title", "",
                                      "--reference", REPO+"!9"])
+        config_path = self.root/"fixlog.json"
+        original = config_path.read_bytes()
+        self.cli(*arguments[1:], rc=2)
+        self.assertEqual(config_path.read_bytes(), original)
+        self.assertEqual((state, doc), self.outputs())
+        self.cli("add", REPO+"#4", "--title", "My title for the unconfirmed issue")
+        self.cli("sync")
+        self.assertIn("Suggested public links", self.cli("review"))
+        arguments[4] = "My title for the unconfirmed issue"
         self.cli(*arguments[1:])
         self.cli("sync")
         self.assertNotIn(b"**Merged**", self.outputs()[1])
         self.assertNotIn("Suggested public links", self.cli("review"))
+
+    def test_title_only_entry_preserves_bound_closure_in_build_and_sync(self):
+        self.cli("sync")
+        initial, _ = self.outputs()
+        accepted = json.loads(initial)["auto"][REPO+"#4"]
+        self.cli("add", REPO+"#4", "--title", "A chosen title", "--description", "Keep the exact closing event.")
+        for verb in ("build", "sync"):
+            with self.subTest(verb=verb):
+                self.cli(verb)
+                self.cli("check")
+                state, doc = self.outputs()
+                self.assertEqual(initial, state)
+                self.assertEqual(accepted, json.loads(state)["auto"][REPO+"#4"])
+                self.assertIn(b"A chosen title", doc)
+                self.assertIn(b"Keep the exact closing event.", doc)
+                self.assertIn(b"Merged (GitHub-linked)", doc)
+                self.assertIn(f"/issues/events/{accepted['event_id']}".encode(), doc)
+        self.cli("add", REPO+"#4", "--reference", REPO+"!9")
+        self.cli("sync")
+        state, doc = self.outputs()
+        self.assertNotIn("auto", json.loads(state))
+        self.assertIn(b"A chosen title", doc)
+        self.assertNotIn(b"Merged (GitHub-linked)", doc)
 
     def test_ineligible_or_ambiguous_closed_issues_stay_out_of_automatic_counts(self):
         original_issue = deepcopy(self.api.issues[4])

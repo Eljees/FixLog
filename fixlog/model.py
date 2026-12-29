@@ -98,23 +98,30 @@ def bug_labels(config):
 
 
 def journal_entries(config, state):
-    """Manual decisions take priority over independently linked public records."""
-    manual = {subject(e) for e in config["entries"]}
+    """Editorial text and explicit implementation decisions have separate precedence."""
     excluded = set(config["exclude"])
-    for entry in config["entries"]:
-        if subject(entry) not in excluded:
-            yield entry
+    labels = bug_labels(config)
+    automatic = {}
     for issue, observed in state.get("auto", {}).items():
-        if (issue not in manual and issue not in excluded and observed["ref"] not in excluded
-                and observed["bug_label"] in bug_labels(config)):
+        if issue not in excluded and observed["ref"] not in excluded and observed["bug_label"] in labels:
             _, _, number = ref_parts(issue)
-            yield {"issue": issue, "title": f"Public issue #{number}", "closing_record": observed["event_id"],
-                   "bug_label": observed["bug_label"],
-                   "implementations": [{"ref": observed["ref"], "relation": "closure"}]}
+            automatic[issue] = {"issue": issue, "title": f"Public issue #{number}", "closing_record": observed["event_id"],
+                                "bug_label": observed["bug_label"],
+                                "implementations": [{"ref": observed["ref"], "relation": "closure"}]}
+    for entry in config["entries"]:
+        key = subject(entry)
+        if key in excluded:
+            continue
+        observed = automatic.pop(key, None)
+        if observed and not entry["implementations"]:
+            yield {**observed, **entry, "implementations": observed["implementations"]}
+        else:
+            yield entry
+    yield from automatic.values()
 
 
 def review_suggestions(config, state):
-    visible_subjects = {subject(e) for e in journal_entries(config, state)}
+    visible_subjects = {subject(e) for e in journal_entries(config, state) if e["implementations"]}
     excluded = set(config["exclude"])
     return [s for s in state.get("suggestions", [])
             if s["issue"] not in visible_subjects and s["issue"] not in excluded and s["ref"] not in excluded]
