@@ -45,27 +45,68 @@
      refresh:
        if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
        runs-on: ubuntu-24.04
+       env:
+         FIXLOG_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
        steps:
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+         - name: Check current default head before generation
+           shell: bash
+           env:
+             FIXLOG_CHECK_HEAD: &head_check |
+               lookup_failed() {
+                 echo "Could not verify origin's default head. No refresh was published; check origin and start a fresh run." >&2
+                 exit 1
+               }
+               branch="$FIXLOG_DEFAULT_BRANCH"
+               expected="refs/heads/$branch"
+               if [[ -z "$branch" || "$GITHUB_REF" != "$expected" ]]; then
+                 printf 'Refusing refresh: %s is not the exact default branch %s.\n' "$GITHUB_REF" "$expected" >&2
+                 exit 1
+               fi
+               checkout=$(git rev-parse --verify HEAD 2>/dev/null) || lookup_failed
+               advertised=$(git ls-remote --symref --exit-code origin HEAD 2>/dev/null) || lookup_failed
+               remote_ref=
+               remote_sha=
+               while IFS=$'\t' read -r value target; do
+                 [[ "$target" == HEAD ]] || continue
+                 if [[ "$value" == "ref: refs/heads/"* && -z "$remote_ref" ]]; then
+                   remote_ref=${value#ref: }
+                 elif [[ "$value" =~ ^[0-9a-f]{40}$ && -z "$remote_sha" ]]; then
+                   remote_sha=$value
+                 else
+                   lookup_failed
+                 fi
+               done <<< "$advertised"
+               [[ -n "$remote_sha" ]] && git check-ref-format "$remote_ref" || lookup_failed
+               if [[ "$remote_ref" != "$expected" || "$remote_sha" != "$checkout" ]]; then
+                 printf 'Stale refresh: checkout %s (%s); origin default head %s (%s).\n' \
+                   "$checkout" "$expected" "$remote_sha" "$remote_ref" >&2
+                 echo "Use Actions > Refresh public fix history > Run workflow on the current default branch. Do not rerun the old event." >&2
+                 exit 1
+               fi
+           run: bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
          - name: Sync and check
            uses: jguida941/FixLog@2da207688ff45c288bceadb2fb0c84d56d376804
            env:
              FIXLOG_GITHUB_TOKEN: ${{ github.token }}
-         - name: Commit generated files if changed
+         - name: Commit completed refresh only if changed
            shell: bash
            env:
-             FIXLOG_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+             FIXLOG_CHECK_HEAD: *head_check
            run: |
-             if ! [[ "$GITHUB_REF" == "refs/heads/$FIXLOG_DEFAULT_BRANCH" ]]; then
-               echo "Skipping publication: this is not the exact default branch."
+             bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
+             git add -- README.md data/records.json
+             if git diff --cached --quiet; then
+               echo "No generated changes to publish."
                exit 0
              fi
-             git add -- README.md data/records.json
-             if git diff --cached --quiet; then exit 0; fi
              git config user.name "github-actions[bot]"
              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
              git commit -m "Refresh public fix history"
-             git push
+             if ! git push origin "HEAD:refs/heads/$FIXLOG_DEFAULT_BRANCH"; then
+               echo "Publication was not confirmed. If the branch advanced, use Run workflow on the current default branch." >&2
+               exit 1
+             fi
    ```
 
 5. **Commit and push.** The journal needs Actions enabled and permission for the workflow token to write to the default branch. On GitHub, open **Actions → Refresh public fix history**. If no first run is listed, select **Run workflow**. A successful run adds the README and records; `git pull` brings them to your clone.
@@ -196,7 +237,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 
 ## Scheduled updates
 
-The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration or workflow, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. If a push is refused because the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. No token is needed for offline commands.
+The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration or workflow, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. The workflow compares its checkout with the live default head before refreshing and again before it can report no changes or publish. A no-change result means the checkout was current at that second read. If the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. Reruns started from a workflow revision without this check still use the old workflow. No token is needed for offline commands.
 
 ## Developing
 
