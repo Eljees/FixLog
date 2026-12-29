@@ -38,7 +38,7 @@ You need two files in a new repository. FixLog writes the README and the records
        runs-on: ubuntu-24.04
        steps:
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-         - uses: jguida941/FixLog@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c
+         - uses: jguida941/FixLog@7506e1ac30d07e4b3203e7c04f9c2e7285725754
            with:
              commit: true
    ```
@@ -52,7 +52,7 @@ You only need this to link a test, add a fix by hand or look through suggestions
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
 . "$HOME/.venvs/fixlog/bin/activate"
-python -m pip install 'git+https://github.com/jguida941/FixLog.git@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c'
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@7506e1ac30d07e4b3203e7c04f9c2e7285725754'
 ```
 
 Run the commands in a clone of your journal. In an empty clone, `fixlog init --user YOUR_LOGIN --repo OWNER/PROJECT` writes the `fixlog.json` of step 2, and `fixlog sync` writes the records and README; repeat `--repo` for more sources.
