@@ -2,7 +2,9 @@
 
 # FixLog
 
-[@jguida941](https://github.com/jguida941) has **6 bug records with a linked change on the default branch** across 3 public projects.
+[@jguida941](https://github.com/jguida941) has **9 records with a linked change on the default branch** across 3 public projects.
+
+Maintainer-linked closed issues: **3**. A linked report is not an independent test or a bug classification.
 
 Last recorded check: 2026-12-29 (UTC).
 
@@ -16,17 +18,20 @@ Records with a linked default-branch change, grouped by their latest recorded da
 
 | Month | Records | Relative activity |
 | --- | ---: | --- |
-| 2026-12 | 5 | `████████████` |
-| 2026-11 | 1 | `███` |
+| 2026-12 | 8 | `████████████` |
+| 2026-11 | 1 | `██` |
 
 ## History
 
-| Date (UTC) | Project | Bug | Fix |
+| Date (UTC) | Project | Issue | Linked change |
 | --- | --- | --- | --- |
 | 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked): [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) |
 | 2026-12-28 | jguida941/pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) |
 | 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#13](https://github.com/jguida941/dijkstra-dashboard/issues/13) | Merged (maintainer-linked): [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#19](https://github.com/jguida941/dijkstra-dashboard/issues/19) | Merged (maintainer-linked): [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#20](https://github.com/jguida941/dijkstra-dashboard/issues/20) | Merged (maintainer-linked): [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
 | 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged: [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) |
 
@@ -71,6 +76,30 @@ The interface could keep displaying an old path and active timeline after it rej
 - [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): reference relationship; commit authored by the profile account; on the default branch.
 - Curated regression source: [tests/ui/test\_run\_transition.py](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
+
+### Public issue \#13
+
+**Merged** · 2026-12-16 UTC · Issue closed
+
+- Issue: [#13](https://github.com/jguida941/dijkstra-dashboard/issues/13)
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/13#issuecomment-7758047658). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
+
+### Public issue \#19
+
+**Merged** · 2026-12-16 UTC · Issue closed
+
+- Issue: [#19](https://github.com/jguida941/dijkstra-dashboard/issues/19)
+- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/19#issuecomment-7758684456). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
+
+### Public issue \#20
+
+**Merged** · 2026-12-16 UTC · Issue closed
+
+- Issue: [#20](https://github.com/jguida941/dijkstra-dashboard/issues/20)
+- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/20#issuecomment-7758685306). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
 
 ### A\* could select a more expensive route at small coordinate scales
 
