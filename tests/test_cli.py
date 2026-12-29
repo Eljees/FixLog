@@ -510,7 +510,7 @@ class Run(unittest.TestCase):
                 self.api.pulls[9].update(state=state, merged=False, merged_at=None)
                 self.cli("sync")
                 self.cli("check")
-                self.assertNotIn(b"Curated regression source:", self.outputs()[1])
+                self.assertNotIn(f"/blob/{SHA}/tests/test_case.py".encode(), self.outputs()[1])
                 cache = json.loads(path.read_bytes())
                 cache["items"][REPO+"!9"]["sha"] = SHA
                 path.write_text(json.dumps(cache))

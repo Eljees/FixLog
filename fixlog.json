@@ -15,16 +15,12 @@
         }
       ],
       "issue": "jguida941/dijkstra-dashboard#6",
-      "regression_tests": [
-        {
-          "implementation": "jguida941/dijkstra-dashboard!16",
-          "lines": [
-            27,
-            44
-          ],
-          "path": "tests/core/test_astar_order.py",
-          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
-        }
+      "test_source": {
+        "change": "jguida941/dijkstra-dashboard!16",
+        "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
+      },
+      "tests": [
+        "tests/core/test_astar_order.py#L27-L44"
       ],
       "title": "A* could select a more expensive route at small coordinate scales"
     },
@@ -42,16 +38,12 @@
         }
       ],
       "issue": "jguida941/dijkstra-dashboard#11",
-      "regression_tests": [
-        {
-          "implementation": "jguida941/dijkstra-dashboard!16",
-          "lines": [
-            31,
-            50
-          ],
-          "path": "tests/ui/test_run_transition.py",
-          "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
-        }
+      "test_source": {
+        "change": "jguida941/dijkstra-dashboard!16",
+        "revision": "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
+      },
+      "tests": [
+        "tests/ui/test_run_transition.py#L31-L50"
       ],
       "title": "A rejected run left the previous route on screen"
     },
@@ -66,11 +58,25 @@
         }
       ],
       "issue": "hypothesisworks/hypothesis#4992",
+      "test_source": {
+        "change": "hypothesisworks/hypothesis!4993",
+        "revision": "66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce"
+      },
+      "tests": [
+        "hypothesis/tests/nocover/test_sharing.py#L30-L38"
+      ],
       "title": "Shared strategies treated valid falsy keys as missing"
     },
     {
       "implementations": [],
       "issue": "jguida941/pysort-visualizer#1",
+      "test_source": {
+        "change": "jguida941/pysort-visualizer@18a67faad1be9214ea1857d6b103e46f3043cede",
+        "revision": "18a67faad1be9214ea1857d6b103e46f3043cede"
+      },
+      "tests": [
+        "tests/test_benchmark_timing.py"
+      ],
       "title": "Playback and benchmark timing were conflated"
     },
     {
@@ -82,16 +88,12 @@
         }
       ],
       "issue": "jguida941/pysort-visualizer#11",
-      "regression_tests": [
-        {
-          "implementation": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
-          "lines": [
-            684,
-            742
-          ],
-          "path": "tests/test_start_script.py",
-          "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
-        }
+      "test_source": {
+        "change": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+        "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
+      },
+      "tests": [
+        "tests/test_start_script.py#L684-L742"
       ],
       "title": "Launcher repairs could change files outside the environment"
     },
@@ -104,18 +106,38 @@
         }
       ],
       "issue": "jguida941/pysort-visualizer#12",
-      "regression_tests": [
-        {
-          "implementation": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
-          "lines": [
-            491,
-            544
-          ],
-          "path": "tests/test_start_script.py",
-          "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
-        }
+      "test_source": {
+        "change": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+        "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
+      },
+      "tests": [
+        "tests/test_start_script.py#L491-L544"
       ],
       "title": "Launcher could misread which dependencies were usable"
+    },
+    {
+      "implementations": [],
+      "issue": "jguida941/dijkstra-dashboard#19",
+      "test_source": {
+        "change": "jguida941/dijkstra-dashboard!21",
+        "revision": "528c45d026396a29a17aa2b0eec0f74db881f3c3"
+      },
+      "tests": [
+        "tests/ui/test_cost_labels_ui.py#L12-L61"
+      ],
+      "title": "Public issue #19"
+    },
+    {
+      "implementations": [],
+      "issue": "jguida941/dijkstra-dashboard#20",
+      "test_source": {
+        "change": "jguida941/dijkstra-dashboard!21",
+        "revision": "528c45d026396a29a17aa2b0eec0f74db881f3c3"
+      },
+      "tests": [
+        "tests/ui/test_cost_labels_ui.py#L93-L115"
+      ],
+      "title": "Public issue #20"
     }
   ],
   "exclude": [],

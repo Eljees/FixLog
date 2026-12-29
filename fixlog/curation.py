@@ -3,7 +3,7 @@
 from copy import deepcopy
 import re
 
-from .model import configuration, need, ref_parts, scoped
+from .model import configuration, journal_entries, need, qualifying_changes, ref_parts, scoped, subject, test_path, test_sources
 
 PUBLIC_LINK = re.compile(r"https://github\.com/([^/]+/[^/]+)/(issues|pull|commit)/([^/]+)(?:/)?\Z")
 KINDS = {"issues": "#", "pull": "!", "commit": "@"}
@@ -19,7 +19,7 @@ def target(value, repositories, kinds="#!@"):
     return scoped(value, repositories, kinds)
 
 
-def edit(original, args):
+def edit(original, args, state=None):
     """Return a validated configuration with only explicitly requested edits."""
     result = deepcopy(original)
     repos = result["repositories"]
@@ -37,8 +37,9 @@ def edit(original, args):
     field = "issue" if ref_parts(key)[1] == "#" else "change"
     entry = next((e for e in result["entries"] if e.get(field) == key), None)
     if entry is None:
-        need(args.title is not None, "A new entry needs an explicit --title.")
-        entry = {field: key, "implementations": []}
+        observed = next((e for e in journal_entries(result, state) if subject(e) == key), None) if state else None
+        need(args.title is not None or observed is not None, "A new entry needs an explicit --title.")
+        entry = {field: key, "title": args.title if args.title is not None else observed["title"], "implementations": []}
         result["entries"].append(entry)
     for pref in DETAILS:
         value = getattr(args, pref)
@@ -60,4 +61,24 @@ def edit(original, args):
             new_links.append({"ref": change, "relation": relation})
     if new_links:
         entry["implementations"] = sorted(entry["implementations"] + new_links, key=lambda row: row["ref"])
+    if args.test:
+        paths = {test_path(value) for value in args.test}
+        visible = next(e for e in journal_entries(result, state) if subject(e) == key)
+        changes = list(qualifying_changes(visible, state))
+        need(len(changes) == 1, "Attach tests only when the saved facts identify one credited fix; sync and review the changes.")
+        change, row = changes[0]
+        binding = {"change": change, "revision": row["sha"]}
+        if "regression_tests" in entry:
+            legacy = list(test_sources({"implementations": entry["implementations"],
+                                        "regression_tests": entry["regression_tests"]}))
+            keep = [old for old, (ref, sha, path) in zip(entry["regression_tests"], legacy)
+                    if (ref, sha) != (change, row["sha"]) and path not in paths]
+            paths.update(path for ref, sha, path in legacy if (ref, sha) == (change, row["sha"]))
+            del entry["regression_tests"]
+            if keep:
+                entry["regression_tests"] = keep
+        if entry.get("test_source") == binding:
+            paths.update(entry["tests"])
+        entry["tests"] = sorted(paths)
+        entry["test_source"] = binding
     return configuration(result)

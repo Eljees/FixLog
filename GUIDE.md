@@ -194,20 +194,14 @@ Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commi
 
 ### Link a specific implementation or regression source
 
-Use a commit as a `reference` if you want to point to the exact patch while retaining the PR as the main relationship. You can also add optional `regression_tests` to an entry in `fixlog.json`:
+Use a commit as a `reference` to point to the patch while retaining a PR as the main relationship. To link one or more reviewed tests, first sync and then run:
 
-```json
-"regression_tests": [
-  {
-    "implementation": "example/project!51",
-    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "path": "tests/test_conversion.py",
-    "lines": [20, 29]
-  }
-]
+```sh
+fixlog add 'example/project#42' --test 'tests/test_conversion.py#L20-L29'
+fixlog build
 ```
 
-The implementation must already be linked in the entry. Use a full commit SHA, a repository-relative file path and an optional inclusive line range. FixLog builds links only to that implementation's configured public repository. A link is omitted if the observed change does not have that exact revision. These are editorial pointers to code, not evidence that a file has been examined or a test has run. FixLog does not fetch test file contents or promote a link to verification.
+Repeat `--test` for more paths. FixLog uses the one credited change in the saved facts, including for automatically linked issues; no commit ID or manual fix relationship is needed. The file and optional positive, inclusive line range are editorial pointers. FixLog does not fetch or run them. They are not verification. If the credited change or revision changes, the old links disappear and `fixlog review` names them. Inspect the new source and pass only the paths you wish to attach there. FixLog never moves the remaining paths to the new revision for you.
 
 ### Independent verification
 

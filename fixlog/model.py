@@ -71,26 +71,59 @@ def subject(entry):
     return entry["issue"] if "issue" in entry else entry["change"]
 
 
-def validate_test_sources(entry, linked):
-    sources = entry.get("regression_tests", [])
-    need(isinstance(sources, list), "Regression sources must be an array.")
-    seen = set()
-    for source in sources:
+def test_path(value):
+    need(isinstance(value, str), "Use a repository-relative test path.")
+    path, mark, fragment = value.partition("#")
+    need(len(path) <= 240 and SOURCE_PATH.fullmatch(path)
+         and not {".", ".."}.intersection(path.split("/")),
+         "Use a repository-relative test path, not a URL or path traversal.")
+    if mark:
+        m = re.fullmatch(r"L([1-9][0-9]{0,6})(?:-L([1-9][0-9]{0,6}))?", fragment)
+        need(m and int(m[1]) <= int(m[2] or m[1]) <= 1_000_000,
+             "Use a positive line number or an ascending inclusive range, e.g. #L7-L11.")
+    return value
+
+
+def test_sources(entry):
+    """Yield exact editorial bindings, including the earlier four-field format."""
+    if "tests" in entry or "test_source" in entry:
+        binding = entry.get("test_source")
+        keys(binding, ("change", "revision"))
+        change, sha = binding["change"], binding["revision"]
+        need(ref_parts(change)[1] in "!@" and isinstance(sha, str) and SHA.fullmatch(sha),
+             "Test paths need the exact credited change and revision.")
+        tests = entry.get("tests")
+        need(isinstance(tests, list) and tests, "Supply at least one test path.")
+        for value in tests:
+            yield change, sha, test_path(value)
+    old = entry.get("regression_tests", [])
+    need(isinstance(old, list), "Regression sources must be an array.")
+    linked = {item["ref"] for item in entry["implementations"]}
+    for source in old:
         keys(source, ("implementation", "revision", "path"), ("lines",))
         change, sha, path = (source[k] for k in ("implementation", "revision", "path"))
-        need(isinstance(change, str) and change in linked, "A regression source must name a linked implementation.")
-        need(isinstance(sha, str) and SHA.fullmatch(sha), "A regression source needs a full commit SHA.")
-        need(isinstance(path, str) and len(path) <= 240 and SOURCE_PATH.fullmatch(path)
-             and all(part not in (".", "..") for part in path.split("/")),
-             "Use a repository-relative source path, not a URL or path traversal.")
-        lines = source.get("lines", [])
+        need(isinstance(change, str) and change in linked and isinstance(sha, str) and SHA.fullmatch(sha),
+             "The existing source must name a linked implementation and full revision.")
+        need(isinstance(path, str) and "#" not in path, "Use a test file path.")
         if "lines" in source:
-            need(isinstance(lines, list) and len(lines) == 2
-                 and all(type(n) is int for n in lines) and 1 <= lines[0] <= lines[1] <= 1_000_000,
+            lines = source["lines"]
+            need(isinstance(lines, list) and len(lines) == 2 and all(type(n) is int for n in lines),
                  "Use an inclusive range of two positive source line numbers.")
-        row = (change, sha, path, tuple(lines))
-        need(row not in seen, "Duplicate regression source.")
-        seen.add(row)
+            path += f"#L{lines[0]}-L{lines[1]}"
+        yield change, sha, test_path(path)
+
+
+def checked_tests(entry, state):
+    """Separate active links from stale bindings without deriving new permission."""
+    current = {(key, row["sha"]) for key, row in qualifying_changes(entry, state)}
+    active, stale = [], []
+    for key, sha, path in test_sources(entry):
+        if (key, sha) in current:
+            repo, _, _ = ref_parts(key)
+            active.append((path, f"https://github.com/{repo}/blob/{sha}/{path}"))
+        else:
+            stale.append(path)
+    return sorted(active), sorted(stale)
 
 
 def bug_labels(config):
@@ -155,7 +188,7 @@ def configuration(c):
     seen = set()
     for entry in entries:
         keys(entry, ("title", "implementations"),
-             ("issue", "change", "description", "category", "featured", "verification", "regression_tests"))
+             ("issue", "change", "description", "category", "featured", "verification", "regression_tests", "tests", "test_source"))
         need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
         key = scoped(subject(entry), repos, "#" if "issue" in entry else "!@")
         need(key not in seen, "Duplicate defect.")
@@ -182,7 +215,10 @@ def configuration(c):
                      "A revert must be a distinct change in the implementation repository.")
         if "change" in entry:
             need(key in used, "An issue-less entry must link its own implementation.")
-        validate_test_sources(entry, used)
+        sources = list(test_sources(entry))
+        need(len(set(sources)) == len(sources), "Duplicate test source.")
+        for change, _, _ in sources:
+            scoped(change, repos, "!@")
         if "verification" in entry:
             need("issue" in entry, "Public issue attestation requires an issue record.")
             v = entry["verification"]

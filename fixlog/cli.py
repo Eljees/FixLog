@@ -10,7 +10,7 @@ import tempfile
 
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
-from .model import (Problem, configuration, day, journal_entries, need, qualifying_changes, ref_parts,
+from .model import (Problem, checked_tests, configuration, day, journal_entries, need, qualifying_changes, ref_parts,
                     review_suggestions, subject, validate_state)
 from .render import MARK, render
 
@@ -130,7 +130,8 @@ def run(args, api=None):
     c = configuration(json.loads(initial, object_pairs_hook=pairs))
     if args.command in ("add", "exclude"):
         with writer(root):
-            updated = edit(c, args)
+            state = (validate_state(c, read_saved_snapshot(state_path)) if getattr(args, "test", None) else None)
+            updated = edit(c, args, state)
             need(config_path.read_bytes() == initial, "Configuration changed during processing; retry.")
             if updated != c:
                 write(config_path, encode(updated))
@@ -140,6 +141,12 @@ def run(args, api=None):
     if args.command == "review":
         state = validate_state(c, read_saved_snapshot(state_path))
         suggestions = review_suggestions(c, state)
+        for entry in journal_entries(c, state):
+            if "tests" in entry or "regression_tests" in entry:
+                _, stale = checked_tests(entry, state)
+                if stale:
+                    print(f"Test links need review for {subject(entry)}: {', '.join(stale)}. "
+                          "The credited change no longer matches. Check its source before attaching tests again.")
         if suggestions:
             print("Suggested public links (not confirmed; replace the empty title before running):")
             for row in suggestions:
@@ -212,6 +219,8 @@ def main(argv=None):
     add.add_argument("--description", help="editorial description, never replaced automatically")
     add.add_argument("--category", help="optional category")
     add.add_argument("--featured", action="store_true", default=None, help="mark the entry as featured")
+    add.add_argument("--test", action="append", default=[], metavar="PATH[#LSTART-LEND]",
+                     help="link a source at the saved fix revision; repeat for more paths")
     for rel in RELATIONS:
         add.add_argument("--" + rel, action="append", default=[], metavar="CHANGE",
                          help=f"add a {rel} relationship to a PR or commit, repeatable")

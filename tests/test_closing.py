@@ -86,6 +86,49 @@ class Closure(unittest.TestCase):
         self.assertEqual((state, doc), self.outputs())
         self.assertIn(REPO+"!9", self.cli("today", "--date", DATE[:10]))
 
+    def test_attach_to_automatic_fix_without_manually_linking_it(self):
+        self.cli("sync")
+        before, _ = self.outputs()
+        issue = REPO+"#4"
+        paths = ("tests/test_match.py#L7-L11", "tests/test_other.py")
+        self.cli("add", issue, "--test", paths[0], "--test", paths[1])
+        self.cli("add", issue, "--test", paths[1])
+        self.cli("build")
+        cfg = json.loads((self.root/"fixlog.json").read_text())["entries"][0]
+        self.assertEqual((cfg["implementations"], cfg["tests"]), ([], list(paths)))
+        current, doc = self.outputs()
+        self.assertEqual(current, before)
+        for chosen in paths:
+            self.assertIn(f"https://github.com/{REPO}/blob/{SHA}/{chosen}".encode(), doc)
+        self.assertIn(b"GitHub closing event", doc)
+        self.assertNotIn(b"Verification attested by", doc)
+
+        # A new observed revision of the same PR may not inherit either linked path.
+        new = "d"*40
+        snapshot = self.root/"data"/"records.json"
+        earlier = json.loads(current)
+        earlier["auto"][issue]["revision"] = earlier["items"][REPO+"!9"]["sha"] = new
+        snapshot.write_text(json.dumps(earlier))
+        self.cli("build")
+        for rev in (new, SHA):
+            self.assertNotIn(f"/blob/{rev}/tests/".encode(), self.outputs()[1])
+        self.assertIn(paths[0], self.cli("review"))
+        self.cli("add", issue, "--test", paths[0])
+        self.cli("build")
+        self.assertIn(f"/blob/{new}/{paths[0]}".encode(), self.outputs()[1])
+        self.assertNotIn(paths[1].encode(), self.outputs()[1])
+
+    def test_bad_test_sources_leave_all_three_files_alone(self):
+        self.cli("sync")
+        config = self.root/"fixlog.json"
+        before = (config.read_bytes(), self.outputs())
+        for bad in ("../escape.py", "/outside.py", "https://host/path", "ok.py#L20-L10", "x.py#L0", "x.py#L1-L1000001"):
+            with self.subTest(path=bad):
+                self.cli("add", REPO+"#4", "--test", bad, rc=2)
+                self.assertEqual((config.read_bytes(), self.outputs()), before)
+        self.cli("add", REPO+"#6", "--test", "tests/t.py", rc=2)
+        self.assertEqual((config.read_bytes(), self.outputs()), before)
+
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]
         self.cli("sync")
