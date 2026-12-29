@@ -32,6 +32,19 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
 
 
+def read_settings(path):
+    """Return the file's exact bytes and the checked settings."""
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        raise Problem("There is no fixlog.json here. Create it with fixlog init, or by hand as GUIDE.md shows.") from None
+    try:
+        doc = json.loads(content, object_pairs_hook=pairs)
+    except json.JSONDecodeError as exc:
+        raise Problem(f"fixlog.json isn't valid JSON: line {exc.lineno}, column {exc.colno}: {exc.msg}.") from None
+    return content, configuration(doc)
+
+
 def read_saved_snapshot(path):
     try:
         return read(path)
@@ -133,11 +146,10 @@ def run(args, api=None):
     if args.command == "today":
         when = args.date if args.date is not None else utc_today()
         need(day(when), "Use YYYY-MM-DD for a valid UTC date.")
-        c = configuration(read(config_path))
+        _, c = read_settings(config_path)
         print(date_view(c, validate_state(c, read_saved_snapshot(state_path)), when))
         return 0
-    initial = config_path.read_bytes()
-    c = configuration(json.loads(initial, object_pairs_hook=pairs))
+    initial, c = read_settings(config_path)
     if args.command in ("add", "exclude"):
         with writer(root):
             state = (validate_state(c, read_saved_snapshot(state_path)) if getattr(args, "test", None) else None)

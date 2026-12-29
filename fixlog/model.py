@@ -186,7 +186,8 @@ def configuration(c):
     need(isinstance(labels, list) and all(text_value(label, 80) for label in labels),
          "Bug labels must be a list of public issue label names.")
     need(len(labels) == len(bug_labels(c)), "Duplicate bug labels.")
-    need(type(c["version"]) is int and c["version"] == 1 and login(c["user"]), "Invalid configuration version or user.")
+    need(type(c["version"]) is int and c["version"] == 1, 'The configuration needs "version": 1.')
+    need(login(c["user"]), 'The "user" must be a GitHub login in lowercase, without the @.')
     repos = c["repositories"]
     need(isinstance(repos, list) and all(repo(r) for r in repos) and len(set(repos)) == len(repos),
          "Repositories must be unique, lowercase owner/name strings.")

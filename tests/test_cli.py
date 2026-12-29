@@ -582,6 +582,20 @@ class Run(unittest.TestCase):
         self.cli("review")
         self.cli("today")
 
+    def test_settings_written_by_hand_get_a_message_that_says_what_to_fix(self):
+        path = self.root/"fixlog.json"
+        good = path.read_text()
+        missing_comma = '{\n  "version": 1\n  "user": "octo"\n}\n'
+        for text, expected in ((None, "There is no fixlog.json"), (missing_comma, "fixlog.json isn't valid JSON: line 3"),
+                               (good.replace('"octo"', '"Octo"'), "lowercase")):
+            with self.subTest(expected=expected):
+                path.unlink(missing_ok=True) if text is None else path.write_text(text)
+                for cmd in ("sync", "build", "check", "today", "review"):
+                    message = self.cli(cmd, rc=2)
+                    self.assertIn(expected, message)
+                    self.assertNotIn(str(self.root), message)
+        self.assertEqual(self.api.calls, [])
+
     def test_corrupt_snapshot_is_not_described_as_missing(self):
         self.cli("sync")
         (self.root/"data/records.json").write_text("{")
