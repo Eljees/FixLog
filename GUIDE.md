@@ -88,6 +88,7 @@
                fi
            run: bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
          - name: Sync and check
+           id: journal
            uses: jguida941/FixLog@1d68b267a146d367c8f14e005785c293001c0715
            env:
              FIXLOG_GITHUB_TOKEN: ${{ github.token }}
@@ -95,6 +96,7 @@
            shell: bash
            env:
              FIXLOG_CHECK_HEAD: *head_check
+             FIXLOG_SUMMARY: ${{ steps.journal.outputs.summary }}
            run: |
              bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
              git add -- README.md data/records.json
@@ -104,7 +106,7 @@
              fi
              git config user.name "github-actions[bot]"
              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-             git commit -m "Refresh public fix history"
+             git commit -m "Refresh public fix history" -m "${FIXLOG_SUMMARY:-}"
              if ! git push origin "HEAD:refs/heads/$FIXLOG_DEFAULT_BRANCH"; then
                echo "Publication was not confirmed. If the branch advanced, use Run workflow on the current default branch." >&2
                exit 1
@@ -225,7 +227,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 
 ## Rebuild and review
 
-- `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push.
+- `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push. Sync compares counted record IDs with the last saved sync, and lists additions and removals by link. The workflow keeps the same summary in the refresh commit. The first sync after upgrading an older snapshot records a baseline rather than guessing which issues just joined.
 - “Last recorded check” dates the most recent saved successful refresh, not every run. A successful refresh records changes to observed facts, the first saved default-branch tip for a source, or the first check in a new UTC month. If only existing branch tips moved within the same month, the earlier snapshot is kept. A snapshot from before this feature remains usable; its date appears after the next successful sync. The monthly save is not a guarantee that GitHub will consider a bot commit enough activity to keep scheduled workflows enabled.
 - `fixlog review` shows copyable commands for suggested links, not confirmed fixes. Add `--all` to also list discovered public IDs that are not already used by visible curation or explicitly excluded. The journal retains past discoveries, so an ID on that list is not a current integration claim.
 - `fixlog today` lists eligible, curated changes from the saved observations for the current UTC date. Use `fixlog today --date 2026-12-16` for another UTC date. For a PR it shows the recorded merge date. For a direct commit still on the repository's default branch, it shows the Git committer date, not when the commit landed on that branch. It uses the same eligibility rules as the journal: no candidate, partial, fork-only, referenced, or known reverted changes. Earlier eligible changes still appear on their own dates, even if a defect has newer changes. A listed change does not imply the issue is resolved or a test ran. This command makes no network requests or writes.

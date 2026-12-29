@@ -234,7 +234,7 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions", "checked"))
+    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions", "checked", "counted"))
     need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
@@ -266,6 +266,10 @@ def validate_state(c, s, *, allow_unpinned=False):
         need(("sha" in row) == revision_expected, "Unexpected or missing implementation revision in saved record.")
     need(isinstance(s["candidates"], list) and len(s["candidates"]) == len(set(s["candidates"]))
          and all(scoped(k, s["repos"]) for k in s["candidates"]), "Invalid discovery candidates.")
+    if "counted" in s:
+        counted = s["counted"]
+        need(isinstance(counted, list) and all(isinstance(k, str) and k in s["items"] for k in counted)
+             and counted == sorted(set(counted)), "Invalid saved list of counted records.")
     need(isinstance(s["verified"], dict), "Invalid verification records.")
     for k, v in s["verified"].items():
         scoped(k, s["repos"], "#")

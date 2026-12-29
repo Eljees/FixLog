@@ -11,7 +11,7 @@ import tempfile
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
 from .model import (Problem, checked_tests, configuration, day, journal_entries, need, qualifying_changes, ref_parts,
-                    review_suggestions, subject, validate_state)
+                    review_suggestions, subject, url, validate_state)
 from .render import MARK, render
 
 
@@ -184,6 +184,8 @@ def run(args, api=None):
                 validate_state(old_config, old, allow_unpinned=True)
                 need(old["user"] == c["user"], "Profile user changed; initialize a separate history.")
             state = collect(api or GitHub(), c, old)
+            state["counted"] = sorted(subject(e) for e in journal_entries(c, state)
+                                      if next(qualifying_changes(e, state), None) is not None)
             state["checked"] = utc_today()
             validate_state(c, state)
             if (old is not None and old.get("checked", "")[:7] == state["checked"][:7]
@@ -202,6 +204,14 @@ def run(args, api=None):
         print("Checked GitHub; the saved observations did not change.")
     else:
         print("Updated the public records and README.")
+        if old is not None and "counted" not in old:
+            print("Recorded the starting list of counted records; earlier membership was not saved.")
+        else:
+            former = set(old["counted"]) if old is not None else set()
+            current = set(state["counted"])
+            for verb, keys in (("Added", current - former), ("No longer counted", former - current)):
+                for key in sorted(keys):
+                    print(f"{verb}: {url(key)}")
     return 0
 
 

@@ -65,6 +65,7 @@ jobs:
       - name: Check the tool
         run: python3 -B -m unittest discover -v
       - name: Sync and verify
+        id: journal
         uses: ./
         env:
           FIXLOG_GITHUB_TOKEN: ${{ github.token }}
@@ -72,6 +73,7 @@ jobs:
         shell: bash
         env:
           FIXLOG_CHECK_HEAD: *head_check
+          FIXLOG_SUMMARY: ${{ steps.journal.outputs.summary }}
         run: |
           bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
           git add -- README.md data/records.json
@@ -81,7 +83,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Refresh public fix history"
+          git commit -m "Refresh public fix history" -m "${FIXLOG_SUMMARY:-}"
           if ! git push origin "HEAD:refs/heads/$FIXLOG_DEFAULT_BRANCH"; then
             echo "Publication was not confirmed. If the branch advanced, use Run workflow on the current default branch." >&2
             exit 1

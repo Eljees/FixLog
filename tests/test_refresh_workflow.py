@@ -141,6 +141,13 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                                   cwd=self.job).splitlines(), ["README.md", "data/records.json"])
         self.assertFalse(self.git("ls-files", "--", "unrelated", cwd=self.job))
 
+    def test_refresh_commit_keeps_the_successful_sync_summary(self):
+        self.assert_ok(self.early())
+        self.generate()
+        lines = "Added: https://github.com/octo/one/issues/4\nNo longer counted: https://github.com/octo/two/issues/42"
+        self.assert_ok(self.final(FIXLOG_SUMMARY=lines))
+        self.assertEqual(self.git("log", "-1", "--format=%b", cwd=self.job), lines)
+
     def test_stale_at_start(self):
         remote = self.advance()
         self.assert_stale(self.early(), remote)

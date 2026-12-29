@@ -1,12 +1,19 @@
 name: FixLog
 description: Refresh the caller's public contribution records and Markdown; does not commit or push.
+outputs:
+  summary:
+    description: "The successful sync summary, including added and removed records."
+    value: ${{ steps.refresh.outputs.summary }}
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: refresh
+      shell: bash
       env:
         FIXLOG_TOOL_DIR: ${{ github.action_path }}
       run: |
         cd "$FIXLOG_TOOL_DIR"
-        python3 -B -m fixlog --root "$GITHUB_WORKSPACE" sync
+        summary=$(python3 -B -m fixlog --root "$GITHUB_WORKSPACE" sync)
+        printf '%s\n' "$summary"
         python3 -B -m fixlog --root "$GITHUB_WORKSPACE" check
+        printf 'summary<<FIXLOG_SUMMARY\n%s\nFIXLOG_SUMMARY\n' "$summary" >> "$GITHUB_OUTPUT"

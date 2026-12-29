@@ -129,6 +129,30 @@ class Closure(unittest.TestCase):
         self.cli("add", REPO+"#6", "--test", "tests/t.py", rc=2)
         self.assertEqual((config.read_bytes(), self.outputs()), before)
 
+    def test_sync_reports_membership_even_if_curation_changed_between_refreshes(self):
+        u = f"https://github.com/{REPO}/issues/4"
+        self.assertIn("Added: "+u, self.cli("sync"))
+        self.assertNotIn("Added:", self.cli("sync"))
+        self.api.issues[4].update(state="open", closed_at=None)
+        self.assertIn("No longer counted: "+u, self.cli("sync"))
+        self.assertNotIn("No longer counted:", self.cli("sync"))
+        # A manually attributed fix remains credited even when its issue is open.
+        self.cli("add", REPO+"#4", "--title", "My checked title", "--full", REPO+"!9")
+        self.assertIn("Added: "+u, self.cli("sync"))
+        self.cli("exclude", REPO+"#4")
+        self.assertIn("No longer counted: "+u, self.cli("sync"))
+
+    def test_old_snapshot_establishes_membership_once_without_fabricating_a_delta(self):
+        self.cli("sync")
+        path = self.root/"data"/"records.json"
+        state = json.loads(path.read_bytes())
+        del state["counted"]
+        path.write_text(json.dumps(state))
+        result = self.cli("sync")
+        self.assertIn("earlier membership was not saved", result)
+        self.assertNotIn("Added:", result)
+        self.assertNotIn("starting list", self.cli("sync"))
+
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]
         self.cli("sync")
