@@ -3,7 +3,8 @@
 from collections import defaultdict
 import re
 
-from .model import Problem, REPO, SHA, bug_labels, has_fix_link, need, ref_parts, subject, url
+from .model import (MissingArtifact, Problem, REPO, SHA, bug_labels, has_fix_link, need, ref_parts, subject, url,
+                    utc_moment)
 
 HINT = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
@@ -33,10 +34,6 @@ def referenced_issues(repo, text):
     return {repo + target for group in REFS.findall(text) for target in re.findall(rf"#{NUMBER}", group)}
 
 
-class MissingArtifact(Problem):
-    """A separately probed artifact has a public 404."""
-
-
 def hinted_issues(repo, text):
     """Recognize a small, deliberately strict subset of GitHub closing syntax."""
     if not isinstance(text, str) or len(text) > 65536:
@@ -60,7 +57,7 @@ def hinted_issues(repo, text):
     return out
 
 
-def issue_timeline(api, issue, utc_moment):
+def issue_timeline(api, issue):
     repo, _, number = ref_parts(issue)
     events, evidence = {}, []
     for page in range(1, 11):
@@ -147,7 +144,7 @@ def same_pull(item, ref, repo_id):
             and isinstance(repository, dict) and repository.get("id") == repo_id)
 
 
-def owner_comments(issue, timeline, closed_at, uid, utc_moment):
+def owner_comments(issue, timeline, closed_at, uid):
     """Get owner comments in the current closing cycle without ordering distinct links."""
     (at, _), earlier, evidence = timeline
     repo, _, number = ref_parts(issue)
@@ -183,7 +180,7 @@ def maintainer_receipts(issue, ref, row, pull, events, reports):
             and receipt_matches(item.get("body"), ref, pull["branch"], sha)]
 
 
-def discover_links(api, config, state, previous, closing_mentions, other_mentions, observe, issues, pulls, utc_moment):
+def discover_links(api, config, state, previous, closing_mentions, other_mentions, observe, issues, pulls):
     """Credit closed issues to the change that closed them, and list the other linked pairs as suggestions.
 
     closing_mentions maps a change to the issues its text says it closes; other_mentions, to those after "Refs".
@@ -243,7 +240,7 @@ def discover_links(api, config, state, previous, closing_mentions, other_mention
             state["suggestions"].extend(suggested_links)
             continue
 
-        timeline = issue_timeline(api, issue, utc_moment)
+        timeline = issue_timeline(api, issue)
         latest_close, _, _ = timeline
         new_credit = None
         if latest_close:
@@ -269,7 +266,7 @@ def discover_links(api, config, state, previous, closing_mentions, other_mention
                     and closer.get("id") == state["user_id"] and latest_close[1].get("commit_id") is None
                     and latest_close[1].get("commit_url") is None):
                 other_events = timeline[2]
-                comments = owner_comments(issue, timeline, issue_closed_at, state["user_id"], utc_moment)
+                comments = owner_comments(issue, timeline, issue_closed_at, state["user_id"])
                 receipts_by_pull = {}
                 if comments:
                     for ref in reportable_pulls:

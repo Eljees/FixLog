@@ -1,7 +1,6 @@
 """GitHub REST reader. Only typed facts from explicitly public repositories survive."""
 
 import contextlib
-import datetime as dt
 import http.client
 import json
 import os
@@ -10,23 +9,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .closing import (MissingArtifact, closing_commit_sha, discover_links, hinted_issues, issue_timeline,
-                      referenced_issues)
-from .model import (Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, url,
-                    wildcard_owner)
-
-
-def utc_moment(value):
-    try:
-        moment = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-        need(moment.tzinfo is not None, "Missing timezone.")
-        return moment.astimezone(dt.timezone.utc)
-    except (ValueError, AttributeError, OverflowError) as exc:
-        raise Problem("Invalid timestamp in GitHub response.") from exc
-
-
-def utc_day(value):
-    return utc_moment(value).date().isoformat()
+from .closing import closing_commit_sha, discover_links, hinted_issues, issue_timeline, referenced_issues
+from .model import (MissingArtifact, Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, url,
+                    utc_day, utc_moment, wildcard_owner)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -87,8 +72,6 @@ class GitHub:
                               "Try again later"
                               + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")) from None
             raise Problem(status_message + "; check public access, rate limit or configuration.") from None
-        except Problem:
-            raise
         except (OSError, ValueError, http.client.HTTPException) as exc:
             raise Problem(f"Unable to read a complete GitHub response for {request_subject}.") from exc
 
@@ -103,14 +86,6 @@ def public_repo(api, r):
          and data["id"] > 0 and type(data.get("fork")) is bool and isinstance(data.get("default_branch"), str)
          and bool(data["default_branch"]), "Public repository identity or visibility could not be confirmed.")
     return data
-
-
-def actor(row):
-    obj = row.get("user") if "user" in row else row.get("author")
-    if obj is None:
-        return None
-    need(isinstance(obj, dict) and isinstance(obj.get("login"), str), "Invalid author identity.")
-    return obj["login"].lower()
 
 
 def author_id(row):
@@ -226,7 +201,7 @@ def commits_that_closed_bugs(api, source, uid, allowed_bug_labels, since, closin
         issue = f"{repository}#{item.get('number')}"
         need(artifact_url == url(issue), "Search returned a different artifact or author; retry.")
         try:
-            latest_close, _, _ = issue_timeline(api, issue, utc_moment)
+            latest_close, _, _ = issue_timeline(api, issue)
             closing_sha = latest_close and closing_commit_sha(repository, latest_close, utc_moment(item.get("closed_at")))
             if not closing_sha:
                 continue
@@ -379,7 +354,7 @@ def collect(api, config, previous=None):
     for ref in sorted(refs_in_entries):
         next_state["items"][ref] = observe(ref)
     next_state["auto"], next_state["suggestions"] = {}, []
-    discover_links(api, config, next_state, previous, closing_mentions, other_mentions, observe, issues, pulls, utc_moment)
+    discover_links(api, config, next_state, previous, closing_mentions, other_mentions, observe, issues, pulls)
     for key in ("auto", "suggestions"):
         if not next_state[key]:
             del next_state[key]

@@ -113,6 +113,11 @@ class Journal(unittest.TestCase):
         self.cmd("add", REPO+"#4", "--full", REPO+"!9")
         self.assertEqual(json.loads(self.cfg.read_bytes())["entries"], config["entries"])
 
+    def test_an_entry_added_after_the_last_sync_does_not_stop_the_review(self):
+        self.cmd("sync")
+        self.cmd("add", REPO+"#6", "--title", "Not read from GitHub yet", "--full", REPO+"!9")
+        self.assertIn(REPO+"#5", self.cmd("review", "--all"))
+
     def test_excluding_twice_does_not_reformat_the_settings(self):
         self.cmd("exclude", REPO+"#4")
         by_hand = json.dumps(json.loads(self.cfg.read_bytes()), indent=7).encode()

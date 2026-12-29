@@ -5,8 +5,12 @@ import re
 import urllib.parse
 
 
-class Problem(ValueError):
+class Problem(Exception):
     """An input cannot support a public claim."""
+
+
+class MissingArtifact(Problem):
+    """GitHub has no public repository, issue or change under this name."""
 
 
 def need(condition, message):
@@ -45,10 +49,22 @@ def url(key):
 
 def day(s):
     try:
-        need(isinstance(s, str) and len(s) == 10, "Expected an ISO calendar date.")
         return dt.date.fromisoformat(s).isoformat() == s
-    except ValueError:
+    except (TypeError, ValueError):
         return False
+
+
+def utc_moment(value):
+    try:
+        moment = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        need(moment.tzinfo is not None, "Invalid timestamp in GitHub response.")
+        return moment.astimezone(dt.timezone.utc)
+    except (ValueError, AttributeError, OverflowError) as exc:
+        raise Problem("Invalid timestamp in GitHub response.") from exc
+
+
+def utc_day(value):
+    return utc_moment(value).date().isoformat()
 
 
 def text_value(x, limit=240):
