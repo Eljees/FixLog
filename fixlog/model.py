@@ -190,7 +190,8 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions"))
+    keys(s, ("version", "user", "repos", "items", "candidates", "verified"), ("user_id", "auto", "suggestions", "checked"))
+    need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
     need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")

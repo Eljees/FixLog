@@ -69,6 +69,15 @@ def utc_today():
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
+def recorded_facts(state):
+    """Ignore the check date and position of existing tips, but not first observations."""
+    return {
+        **{name: value for name, value in state.items() if name != "checked"},
+        "repos": {name: {key: True if key == "default_tip" else value for key, value in meta.items()}
+                  for name, meta in state["repos"].items()},
+    }
+
+
 def date_view(config, state, when):
     out = [f"Recorded fix activity for {when} UTC (saved observations):"]
     for entry in sorted(journal_entries(config, state), key=subject):
@@ -154,15 +163,24 @@ def run(args, api=None):
                 validate_state(old_config, old, allow_unpinned=True)
                 need(old["user"] == c["user"], "Profile user changed; initialize a separate history.")
             state = collect(api or GitHub(), c, old)
+            state["checked"] = utc_today()
+            validate_state(c, state)
+            if (old is not None and old.get("checked", "")[:7] == state["checked"][:7]
+                    and recorded_facts(old) == recorded_facts(state)):
+                state = old
         else:
-            state = read(state_path)
-        validate_state(c, state)
+            state = validate_state(c, read(state_path))
         rendered = render(c, state).encode("utf-8")
         need(config_path.read_bytes() == initial, "Configuration changed during processing; retry.")
-        if args.command == "sync":
+        if args.command == "sync" and state is not old:
             write(state_path, encode(state))
         write(readme, rendered)
-    print("Updated the public records and README." if args.command == "sync" else "Built README from saved observations.")
+    if args.command != "sync":
+        print("Built README from saved observations.")
+    elif state is old:
+        print("Checked GitHub; the saved observations did not change.")
+    else:
+        print("Updated the public records and README.")
     return 0
 
 

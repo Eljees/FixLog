@@ -47,6 +47,7 @@ class API:
                         "user": {"login": "reviewer", "id": 44, "type": "User"},
                         "body": f"FixLog verified: {REPO}#4 {REPO}!9 {SHA}"}
         self.compare = {"status": "ahead", "base_commit": {"sha": SHA}, "merge_base_commit": {"sha": SHA}}
+        self.tip = "b" * 40
         self.repo_end = None
         self.uid = 7
 
@@ -86,7 +87,7 @@ class API:
         if path.startswith(base + "/pulls/"):
             return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
         if path == base + "/commits/main":
-            return {"sha": "b"*40}, False
+            return {"sha": self.tip}, False
         if path == base + "/commits/" + SHA:
             return {"author": {"login": "octo", "id": 7}, "html_url": BASE + "/commit/" + SHA, "sha": SHA,
                     "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}}}, False
@@ -255,6 +256,86 @@ class Run(unittest.TestCase):
                 search(self.api, REPO, "octo", "#", None)
             self.cli("sync", rc=2)
             self.assertEqual(self.outputs(), before)
+
+    def sync_on(self, date):
+        with patch("fixlog.cli.utc_today", return_value=date):
+            return self.cli("sync")
+
+    def test_tip_only_churn_keeps_bytes_until_the_first_check_of_a_new_utc_month(self):
+        self.sync_on("2026-12-09")
+        original = self.outputs()
+        self.assertIn(b"Last recorded check: 2026-12-09 (UTC)", original[1])
+        for when, tip in (("2026-12-15", "c"*40), ("2026-12-31", "d"*40)):
+            self.api.calls.clear()
+            self.api.tip = tip
+            self.assertIn("the saved observations did not change", self.sync_on(when))
+            self.assertEqual(self.outputs(), original)
+            self.assertIn((f"/repos/{REPO}/compare/{SHA}...{tip}?per_page=1", False), self.api.calls)
+        self.sync_on("2027-01-01")
+        refreshed = self.outputs()
+        saved = json.loads(refreshed[0])
+        self.assertEqual(saved["checked"], "2027-01-01")
+        self.assertEqual(saved["repos"][REPO]["default_tip"], "d"*40)
+        self.assertIn(b"Last recorded check: 2027-01-01 (UTC)", refreshed[1])
+        self.api.tip = "e"*40
+        self.sync_on("2027-01-02")
+        self.assertEqual(self.outputs(), refreshed)
+        self.cli("check")
+
+    def test_sync_keeps_real_change_without_waiting_for_next_month(self):
+        self.sync_on("2026-01-01")
+        self.api.tip = "c"*40
+        self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
+        self.sync_on("2026-01-02")
+        state, doc = self.outputs()
+        self.assertEqual(json.loads(state)["checked"], "2026-01-02")
+        self.assertEqual(json.loads(state)["repos"][REPO]["default_tip"], "c"*40)
+        self.assertIn(b"Historical merge only", doc)
+        self.api.issues[42] = issue(42)
+        self.sync_on("2026-01-03")
+        self.assertEqual(json.loads(self.outputs()[0])["checked"], "2026-01-03")
+        self.assertIn(f"{REPO}#42", self.cli("review"))
+
+    def test_sync_records_a_first_default_pin_even_with_a_date_in_the_same_month(self):
+        self.sync_on("2026-01-01")
+        state = json.loads(self.outputs()[0])
+        del state["repos"][REPO]["default_tip"]
+        (self.root/"data/records.json").write_text(json.dumps(state))
+        self.cli("check", rc=2)
+        self.sync_on("2026-01-02")
+        saved = json.loads(self.outputs()[0])
+        self.assertEqual(saved["checked"], "2026-01-02")
+        self.assertEqual(saved["repos"][REPO]["default_tip"], self.api.tip)
+        self.cli("check")
+
+    def test_legacy_snapshot_remains_offline_usable_and_first_sync_adds_the_date(self):
+        self.sync_on("2026-01-01")
+        state = json.loads(self.outputs()[0])
+        del state["checked"]
+        legacy = self.root/"data/records.json"
+        legacy.write_text(json.dumps(state))
+        before = legacy.read_bytes()
+        self.api.calls.clear()
+        self.cli("build")
+        self.cli("check")
+        self.assertEqual(self.api.calls, [])
+        self.assertIn(b"Last recorded check: no date saved yet", self.outputs()[1])
+        self.assertEqual(legacy.read_bytes(), before)
+        self.sync_on("2026-01-02")
+        self.assertEqual(json.loads(legacy.read_bytes())["checked"], "2026-01-02")
+        self.cli("check")
+
+    def test_invalid_saved_date_is_not_a_new_check(self):
+        self.sync_on("2026-01-01")
+        state = json.loads(self.outputs()[0])
+        state["checked"] = "2026-02-30"
+        (self.root/"data/records.json").write_text(json.dumps(state))
+        before = self.outputs()
+        self.api.calls.clear()
+        for cmd in ("build", "check", "sync"):
+            self.assertIn("Invalid recorded check date", self.cli(cmd, rc=2))
+        self.assertEqual(self.api.calls, [])
+        self.assertEqual(self.outputs(), before)
 
     def test_bad_search_identity_never_becomes_public(self):
         self.api.responses["#", 1] = ({"items": [issue(4, user="other")], "total_count": 1, "incomplete_results": False}, False)
