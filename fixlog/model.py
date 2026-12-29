@@ -120,7 +120,7 @@ def checked_tests(entry, state):
     for key, sha, path in test_sources(entry):
         if (key, sha) in current:
             repo, _, _ = ref_parts(key)
-            active.append((path, f"https://github.com/{repo}/blob/{sha}/{path}"))
+            active.append((key, path, f"https://github.com/{repo}/blob/{sha}/{path}"))
         else:
             stale.append(path)
     return sorted(active), sorted(stale)

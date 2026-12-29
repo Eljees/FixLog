@@ -21,6 +21,11 @@ def link(key, scope=None):
     return f"[{shown}]({url(key)})"
 
 
+def subject_order(key):
+    repo, kind, number = ref_parts(key)
+    return repo, kind, int(number) if kind != "@" else number
+
+
 def render(config, state):
     rows = []
     for entry in journal_entries(config, state):
@@ -28,25 +33,17 @@ def render(config, state):
         fixes = sorted(ref for rank, observed_label, ref, observed in implementation_choices(entry, state)
                        if rank == CURRENT_CREDIT and (observed_label, observed["date"]) == (label, date))
         rows.append((date, subject(entry), entry, label, proof, fixes))
-    rows.sort(key=lambda row: row[1])
+    rows.sort(key=lambda row: subject_order(row[1]))
     rows.sort(key=lambda row: row[0], reverse=True)
     months = Counter(date[:7] for date, _, _, _, _, fixes in rows if fixes)
     count = sum(months.values())
-    reported = sum(1 for _, _, entry, _, _, fixes in rows if fixes and "maintainer_record" in entry)
     projects = len({ref_parts(key)[0] for _, key, _, _, _, fixes in rows if fixes})
     profile = f"[@{config['user']}](https://github.com/{config['user']})"
-    if count:
-        record_word = "record" if count == 1 else "records"
-        project_word = "project" if projects == 1 else "projects"
-        kind = "" if reported else "bug "
-        lead = (f"{profile} has **{count} {kind}{record_word} with a linked change on the default branch** "
-                f"across {projects} public {project_word}.")
-    else:
-        lead = f"{profile} has no bug records with a linked change on the default branch yet."
+    fix_word = "fix" if count == 1 else "fixes"
+    project_word = "project" if projects == 1 else "projects"
+    lead = f"{profile} has **{count} recorded {fix_word}** across {projects} public {project_word}."
     checked = f"{state['checked']} (UTC)" if "checked" in state else "no date saved yet"
     out = [MARK, "", "# FixLog", "", lead]
-    if reported:
-        out += ["", f"Maintainer-linked closed issues: **{reported}**. A linked report is not an independent test or a bug classification."]
     out += ["", f"Last recorded check: {checked}.",
            "", "A linked change is not proof the bug is gone.",
            "", "[Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)"]
@@ -62,29 +59,25 @@ def render(config, state):
     if not rows:
         out.append("No curated entries yet. Discover contributions, then record the defect each change addressed.")
     else:
-        columns = "Issue | Linked change" if reported else "Bug | Fix"
-        out += [f"| Date (UTC) | Project | {columns} | Test |", "| --- | --- | --- | --- | --- |"]
+        out += ["| Date | Project | Problem | Fix | Test |", "| --- | --- | --- | --- | --- |"]
         for date, key, e, label, _, fixes in rows:
             repo, _, _ = ref_parts(key)
             named_link = f"[{plain(e['title'])}]({url(key)})"
-            if e.get("featured"):
-                named_link = f"**{named_link}**"
-            kind = "GitHub-linked" if "closing_record" in e else "maintainer-linked" if "maintainer_record" in e else ""
-            shown_status = f"{label} ({kind})" if kind else label
-            fix_cell = f"{shown_status}: {', '.join(link(k, repo) for k in fixes)}" if fixes else shown_status
-            tests, _ = checked_tests(e, state)
-            test_cell = ", ".join(f"[{'test' if i == 1 else f'test {i}'}]({href})" for i, (_, href) in enumerate(tests, 1))
+            fix_cell = ", ".join(link(k, repo) for k in fixes) if fixes else label
+            active, _ = checked_tests(e, state)
+            hrefs = [href for ref, _, href in active if ref in fixes]
+            test_cell = ", ".join(f"[{'test' if i == 1 else f'test {i}'}]({href})" for i, href in enumerate(hrefs, 1))
             out.append(f"| {date} | {plain(repo)} | {named_link} | {fix_cell} | {test_cell} |")
         out += ["", "<details>", "<summary>Show source links and notes</summary>", ""]
     for date, key, e, label, proof, _ in rows:
         repo, _, _ = ref_parts(key)
         issue_state = state["items"][key]["state"] if "issue" in e else None
         out += [f"### {plain(e['title'])}", "", f"**{label}** · {date} UTC" + (f" · Issue {issue_state}" if issue_state else " · No linked issue")]
-        if e.get("category"):
-            out[-1] += " · " + plain(e["category"])
         if e.get("description"):
             out.extend(["", plain(e["description"])])
         out += ["", ("- Issue: " if issue_state else "- Change: ") + link(key)]
+        if not e["implementations"]:
+            out.append("- No change linked.")
         for item in sorted(e["implementations"], key=lambda x: x["ref"]):
             k = item["ref"]
             fact = state["items"][k]
@@ -96,8 +89,10 @@ def render(config, state):
                 locus += " of a fork"
             actor = (("PR submitted by the profile account" if ref_parts(k)[1] == "!" else "commit authored by the profile account")
                      if fact["own"] else "not credited to the profile account")
-            relationship = {"closure": "GitHub-recorded closure", "maintainer-link": "Maintainer-linked change"}.get(
-                item["relation"], f"{item['relation']} relationship")
+            relationship = {"closure": "GitHub closed the issue with this change",
+                            "maintainer-link": "the profile owner's closing comment names this change",
+                            "full": "linked by hand", "partial": "linked by hand as a partial contribution",
+                            "reference": "listed by hand as a reference, not a fix"}[item["relation"]]
             out.append(f"- {link(k, repo)}: {relationship}; {actor}; {locus}.")
             if "reverted_by" in item:
                 rev = item["reverted_by"]
@@ -112,8 +107,8 @@ def render(config, state):
                        "GitHub recorded references to the PR and merge, not an exact closing commit. "
                        "FixLog did not rerun the reported check.")
         active, stale = checked_tests(e, state)
-        for path, href in active:
-            out.append(f"- Linked test: [{plain(path)}]({href}) (source only; not a test run).")
+        for changed, path, href in active:
+            out.append(f"- Linked test for {link(changed, repo)}: [{plain(path)}]({href}) (source only; not a test run).")
         if stale:
             out.append("- A test link was withheld because the credited change no longer matches its saved source.")
         if proof:

@@ -2,9 +2,7 @@
 
 # FixLog
 
-[@jguida941](https://github.com/jguida941) has **9 records with a linked change on the default branch** across 3 public projects.
-
-Maintainer-linked closed issues: **3**. A linked report is not an independent test or a bug classification.
+[@jguida941](https://github.com/jguida941) has **9 recorded fixes** across 3 public projects.
 
 Last recorded check: 2026-12-29 (UTC).
 
@@ -23,17 +21,17 @@ Records with a linked default-branch change, grouped by their latest recorded da
 
 ## History
 
-| Date (UTC) | Project | Issue | Linked change | Test |
+| Date | Project | Problem | Fix | Test |
 | --- | --- | --- | --- | --- |
-| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked): [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) | [test](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) |
-| 2026-12-28 | jguida941/pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) |
-| 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#13](https://github.com/jguida941/dijkstra-dashboard/issues/13) | Merged (maintainer-linked): [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#19](https://github.com/jguida941/dijkstra-dashboard/issues/19) | Merged (maintainer-linked): [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#20](https://github.com/jguida941/dijkstra-dashboard/issues/20) | Merged (maintainer-linked): [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
-| 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged: [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) | [test](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#13](https://github.com/jguida941/dijkstra-dashboard/issues/13) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#19](https://github.com/jguida941/dijkstra-dashboard/issues/19) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
+| 2026-12-16 | jguida941/dijkstra-dashboard | [Public issue \#20](https://github.com/jguida941/dijkstra-dashboard/issues/20) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
+| 2026-11-30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
 
 <details>
 <summary>Show source links and notes</summary>
@@ -43,9 +41,9 @@ Records with a linked default-branch change, grouped by their latest recorded da
 **On default branch** · 2026-12-28 UTC · Issue closed
 
 - Issue: [#1](https://github.com/jguida941/pysort-visualizer/issues/1)
-- [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub-recorded closure; commit authored by the profile account; on the default branch.
+- [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub closed the issue with this change; commit authored by the profile account; on the default branch.
 - [GitHub closing event](https://api.github.com/repos/jguida941/pysort-visualizer/issues/events/40934629974); issue label: bug. This is a linked closure, not a test result.
-- Linked test: [tests/test\_benchmark\_timing.py](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) (source only; not a test run).
+- Linked test for [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): [tests/test\_benchmark\_timing.py](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) (source only; not a test run).
 
 ### Launcher repairs could change files outside the environment
 
@@ -54,8 +52,8 @@ Records with a linked default-branch change, grouped by their latest recorded da
 Addresses the reported repair cases involving symbolic links. This is not a claim about hard-link detection or all platforms.
 
 - Issue: [#11](https://github.com/jguida941/pysort-visualizer/issues/11)
-- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): full relationship; commit authored by the profile account; on the default branch.
-- Linked test: [tests/test\_start\_script.py\#L684-L742](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) (source only; not a test run).
+- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): linked by hand; commit authored by the profile account; on the default branch.
+- Linked test for [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): [tests/test\_start\_script.py\#L684-L742](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) (source only; not a test run).
 
 ### Launcher could misread which dependencies were usable
 
@@ -64,26 +62,37 @@ Addresses the reported repair cases involving symbolic links. This is not a clai
 Addresses the reported dependency-readiness cases. This is not a claim that every damaged package record can be detected.
 
 - Issue: [#12](https://github.com/jguida941/pysort-visualizer/issues/12)
-- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): full relationship; commit authored by the profile account; on the default branch.
-- Linked test: [tests/test\_start\_script.py\#L491-L544](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) (source only; not a test run).
+- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): linked by hand; commit authored by the profile account; on the default branch.
+- Linked test for [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): [tests/test\_start\_script.py\#L491-L544](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) (source only; not a test run).
+
+### A\* could select a more expensive route at small coordinate scales
+
+**Merged** · 2026-12-16 UTC · Issue closed
+
+Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.
+
+- Issue: [#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): linked by hand; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): listed by hand as a reference, not a fix; commit authored by the profile account; on the default branch.
+- Linked test for [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): [tests/core/test\_astar\_order.py\#L27-L44](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) (source only; not a test run).
 
 ### A rejected run left the previous route on screen
 
-**Merged** · 2026-12-16 UTC · Issue closed · State management
+**Merged** · 2026-12-16 UTC · Issue closed
 
 The interface could keep displaying an old path and active timeline after it rejected a new run.
 
 - Issue: [#11](https://github.com/jguida941/dijkstra-dashboard/issues/11)
-- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): reference relationship; commit authored by the profile account; on the default branch.
-- Linked test: [tests/ui/test\_run\_transition.py\#L31-L50](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): linked by hand; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [cbde34445](https://github.com/jguida941/dijkstra-dashboard/commit/cbde344450996b901c2c4c2d1ce85dd148148073): listed by hand as a reference, not a fix; commit authored by the profile account; on the default branch.
+- Linked test for [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): [tests/ui/test\_run\_transition.py\#L31-L50](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) (source only; not a test run).
 
 ### Public issue \#13
 
 **Merged** · 2026-12-16 UTC · Issue closed
 
 - Issue: [#13](https://github.com/jguida941/dijkstra-dashboard/issues/13)
-- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): the profile owner's closing comment names this change; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/13#issuecomment-7758047658). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
 
 ### Public issue \#19
@@ -91,38 +100,27 @@ The interface could keep displaying an old path and active timeline after it rej
 **Merged** · 2026-12-16 UTC · Issue closed
 
 - Issue: [#19](https://github.com/jguida941/dijkstra-dashboard/issues/19)
-- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): the profile owner's closing comment names this change; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/19#issuecomment-7758684456). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
-- Linked test: [tests/ui/test\_cost\_labels\_ui.py\#L12-L61](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) (source only; not a test run).
+- Linked test for [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): [tests/ui/test\_cost\_labels\_ui.py\#L12-L61](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) (source only; not a test run).
 
 ### Public issue \#20
 
 **Merged** · 2026-12-16 UTC · Issue closed
 
 - Issue: [#20](https://github.com/jguida941/dijkstra-dashboard/issues/20)
-- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): Maintainer-linked change; PR submitted by the profile account; merged; revision present on the observed default branch.
+- [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): the profile owner's closing comment names this change; PR submitted by the profile account; merged; revision present on the observed default branch.
 - [Maintainer's public report](https://github.com/jguida941/dijkstra-dashboard/issues/20#issuecomment-7758685306). GitHub recorded references to the PR and merge, not an exact closing commit. FixLog did not rerun the reported check.
-- Linked test: [tests/ui/test\_cost\_labels\_ui.py\#L93-L115](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) (source only; not a test run).
-
-### A\* could select a more expensive route at small coordinate scales
-
-**Merged** · 2026-12-16 UTC · Issue closed · Algorithm correctness
-
-Scaling the drawing should not change which route is cheapest. The implementation changed how the geometric heuristic is bounded against edge costs.
-
-- Issue: [#6](https://github.com/jguida941/dijkstra-dashboard/issues/6)
-- [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [6a87ddd68](https://github.com/jguida941/dijkstra-dashboard/commit/6a87ddd68cfc28376979d179b3783fcc5fd47122): reference relationship; commit authored by the profile account; on the default branch.
-- Linked test: [tests/core/test\_astar\_order.py\#L27-L44](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) (source only; not a test run).
+- Linked test for [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21): [tests/ui/test\_cost\_labels\_ui.py\#L93-L115](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) (source only; not a test run).
 
 ### Shared strategies treated valid falsy keys as missing
 
-**Merged** · 2026-11-30 UTC · Issue closed · Property testing
+**Merged** · 2026-11-30 UTC · Issue closed
 
 Explicit sharing keys such as zero and an empty string must not be treated as though the key were omitted.
 
 - Issue: [#4992](https://github.com/hypothesisworks/hypothesis/issues/4992)
-- [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993): full relationship; PR submitted by the profile account; merged; revision present on the observed default branch.
-- Linked test: [hypothesis/tests/nocover/test\_sharing.py\#L30-L38](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) (source only; not a test run).
+- [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993): linked by hand; PR submitted by the profile account; merged; revision present on the observed default branch.
+- Linked test for [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993): [hypothesis/tests/nocover/test\_sharing.py\#L30-L38](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) (source only; not a test run).
 
 </details>

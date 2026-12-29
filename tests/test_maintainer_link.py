@@ -74,13 +74,13 @@ class MaintainerLinks(unittest.TestCase):
     def assert_report(self, snapshot, expected=95):
         self.assertEqual(snapshot["auto"][ISSUE],
                          {"ref": PR, "revision": SHA, "event_id": 88, "comment_id": expected})
-        self.assertIn(b"Merged (maintainer-linked)", self.outputs()[1])
+        self.assertIn(b"the profile owner's closing comment names this change", self.outputs()[1])
         self.assertIn(f"{BASE}/issues/4#issuecomment-{expected}".encode(), self.outputs()[1])
 
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])
-        self.assertNotIn(b"Merged (maintainer-linked)", self.outputs()[1])
+        self.assertNotIn(b"the profile owner's closing comment names this change", self.outputs()[1])
 
     def test_two_exact_receipt_forms_and_unlabeled_issue(self):
         for heading in (True, False):
@@ -95,12 +95,24 @@ class MaintainerLinks(unittest.TestCase):
                 self.assertNotIn(b"GitHub closing event", readme)
                 self.assertNotIn(b"Verification attested", readme)
                 self.assertNotIn(b"1 bug record", readme)
-                self.assertIn(b"| Date (UTC) | Project | Issue | Linked change |", readme)
+                self.assertIn(b"| Date | Project | Problem | Fix | Test |", readme)
                 self.assertNotIn(b"| Bug | Fix |", readme)
                 self.assertIn("maintainer-linked", self.cli("today", "--date", CLOCK[:10]))
                 self.cli("check")
         self.assertEqual(self.api.calls.count((ISSUE_PATH+"/timeline?per_page=100&page=1", False)), 2)
         self.assertEqual(self.api.calls.count((f"/repos/{REPO}/pulls/9", False)), 2)
+
+    def test_same_headline_and_columns_for_automatic_or_hand_linked_credit(self):
+        self.observe()
+        head = self.outputs()[1].splitlines()
+        self.cli("add", ISSUE, "--title", "Reviewed issue", "--full", PR)
+        self.cli("sync")
+        manual = self.outputs()[1].splitlines()
+        self.assertEqual(next(x for x in head if b"recorded fix" in x),
+                         next(x for x in manual if b"recorded fix" in x))
+        for lines in (head, manual):
+            self.assertIn(b"| Date | Project | Problem | Fix | Test |", lines)
+        self.assertIn(b"linked by hand", self.outputs()[1])
 
     def test_typed_links_without_the_current_receipt_are_discovery_only(self):
         self.api.events.pop(2)

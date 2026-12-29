@@ -112,19 +112,31 @@ class Today(unittest.TestCase):
         doc = render(c, state)
         self.assertIn("| 2026-02 | 1 |", doc)
         self.assertIn("| 2026-01 | 2 |", doc)
-        self.assertIn("3 bug records with a linked change on the default branch** across 1 public project.", doc)
+        self.assertIn("3 recorded fixes** across 1 public project.", doc)
         self.assertIn(r"First qualifying defect \| literal", doc)
         self.assertEqual(doc.count("<details>"), 1)
         table = doc.split("<details>", 1)[0]
-        self.assertIn("| Date (UTC) | Project | Bug | Fix |", table)
+        self.assertIn("| Date | Project | Problem | Fix | Test |", table)
         first = next(line for line in table.splitlines() if "First qualifying defect" in line)
-        self.assertIn(f"Merged: [PR #3](https://github.com/{REPO}/pull/3)", first)
+        self.assertIn(f"[PR #3](https://github.com/{REPO}/pull/3)", first)
         self.assertNotIn("/pull/1", first)
         second = next(line for line in table.splitlines() if "Second qualifying defect" in line)
-        self.assertIn(f"Merged: [PR #1](https://github.com/{REPO}/pull/1)", second)
+        self.assertIn(f"[PR #1](https://github.com/{REPO}/pull/1)", second)
         self.assertNotIn(REFERENCED.split("@")[1], table)
         self.assertNotIn("not established", doc)
         self.assertNotIn("fixlog review", doc)
+
+    def test_older_still_credited_test_is_not_shown_beside_a_different_newer_fix(self):
+        config = json.loads((self.root/"fixlog.json").read_bytes())
+        e = config["entries"][0]
+        path = "tests/test_first.py"
+        e.update(test_source={"change": REPO+"!1", "revision": self.state["items"][REPO+"!1"]["sha"]},
+                 tests=[path])
+        text = render(configuration(config), self.state)
+        table, notes = text.split("<details>", 1)
+        self.assertNotIn(path, table)
+        self.assertIn(path, notes)
+        self.assertIn("Linked test for [PR #1]", notes)
 
     def test_default_utc_date_empty_and_malformed_are_distinct(self):
         with patch("fixlog.cli.utc_today", return_value=DAY):
