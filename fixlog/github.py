@@ -126,6 +126,8 @@ def author_id(row):
 
 def profile_id(api, user):
     obj, _ = api.get("/users/" + user)
+    need(not isinstance(obj, dict) or obj.get("type") != "Organization",
+         f'"{user}" is an organization, and FixLog lists one person\'s fixes. Set "user" to that person\'s login.')
     need(isinstance(obj, dict) and str(obj.get("login")).lower() == user and obj.get("type") == "User"
          and type(obj.get("id")) is int and obj["id"] > 0, "Unable to establish the profile account identity.")
     return obj["id"]
@@ -312,12 +314,12 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
 
 
 def configured_repo_metadata(api, r):
-    """GitHub's record of a repository listed in fixlog.json; if it isn't public under that name, say what to do."""
+    """GitHub's record of a repository named in the settings or an entry; if it isn't public under that name, say what to do."""
     try:
         return public_repo(api, r)
     except MissingArtifact:
-        raise Problem(f"{r} isn't public under this name any more. If it was renamed, use the new name throughout "
-                      "fixlog.json. If it is gone or private, remove it and its entries. Nothing was changed.") from None
+        raise Problem(f"{r} isn't public under this name any more. If it was renamed, use the new name in the "
+                      "settings and entries. If it is gone or private, remove it and its entries. Nothing was changed.") from None
 
 
 def collect(api, config, previous=None):

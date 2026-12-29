@@ -226,11 +226,11 @@ class Run(unittest.TestCase):
             for status in (301, 404):
                 error = self.cli("sync", rc=2)
                 self.assertIn(f"{REPO} isn't public under this name any more", error)
-                self.assertIn("use the new name throughout fixlog.json", error)
+                self.assertIn("use the new name in the settings and entries", error)
                 self.assertEqual(self.outputs(), original)
 
     def test_an_entry_outside_the_tracked_repositories_names_the_repository(self):
-        for link, message in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in "repositories" in fixlog.json'),
+        for link, message in (("octo/gone!2", 'octo/gone!2 is in octo/gone, which isn\'t in the "repositories" setting'),
                               (REPO+"#2", REPO+"#2 is the wrong kind of link here")):
             with self.subTest(link=link):
                 self.config["entries"] = [{"issue": REPO+"#1", "title": "A bug",
@@ -603,6 +603,23 @@ class Run(unittest.TestCase):
                     self.assertIn(expected, message)
                     self.assertNotIn(str(self.root), message)
         self.assertEqual(self.api.calls, [])
+
+    def test_files_that_change_during_a_sync_are_not_overwritten(self):
+        self.cli("sync")
+        for name in ("fixlog.json", "data/records.json"):
+            with self.subTest(name=name):
+                path, original_get = self.root/name, self.api.get
+                content = path.read_text()
+
+                def change_the_file_and_get(github_path):
+                    path.write_text(content + "\n")
+                    return original_get(github_path)
+
+                readme = (self.root/"README.md").read_bytes()
+                with patch.object(self.api, "get", side_effect=change_the_file_and_get):
+                    self.assertIn("changed during processing", self.cli("sync", rc=2))
+                self.assertEqual((path.read_text(), (self.root/"README.md").read_bytes()), (content + "\n", readme))
+                path.write_text(content)
 
     def test_corrupt_snapshot_is_not_described_as_missing(self):
         self.cli("sync")

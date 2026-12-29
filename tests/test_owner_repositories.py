@@ -132,7 +132,7 @@ class OwnerRepositories(unittest.TestCase):
         self.github.add_issue("octo/unrelated", 8, by="octo")
         sha = self.github.add_commit("octo/unrelated", "octo", "Work without a link")
         self.cli("add", "octo/unrelated#8", "--title", "The lid did not close", "--full", f"octo/unrelated@{sha}")
-        self.assertIn("isn't in \"repositories\"", self.cli("add", "friend/tool#1", "--title", "Elsewhere", rc=2))
+        self.assertIn("isn't in the \"repositories\" setting", self.cli("add", "friend/tool#1", "--title", "Elsewhere", rc=2))
         self.cli("sync")
         self.assertIn(b"The lid did not close", self.outputs()[1])
         self.cli("check")

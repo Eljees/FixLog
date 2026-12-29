@@ -60,6 +60,21 @@ def keys(value, required, optional=()):
          "Missing, unknown or malformed record field.")
 
 
+def without_github_address(text):
+    """What follows github.com in a pasted link or clone address, in lowercase and without a closing slash."""
+    return re.sub(r"^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:)", "", text.strip().lower()).rstrip("/")
+
+
+def normalize_github_login(text):
+    """The login in what people paste: a login, an @login or a profile link."""
+    return without_github_address(text).removeprefix("@")
+
+
+def normalize_repository_name(text):
+    """The owner/name in what people paste: a name, a repository link or a clone address ending in .git."""
+    return without_github_address(text).removesuffix(".git")
+
+
 def wildcard_owner(source):
     """The owner's login if a "repositories" value is OWNER/*, which means all their public repositories."""
     owner = source.removesuffix("/*") if isinstance(source, str) and source.endswith("/*") else None
@@ -74,7 +89,7 @@ def is_tracked(repository, sources):
 def scoped(key, repos, kinds="#!@"):
     r, k, _ = ref_parts(key)
     need(k in kinds, f"{key} is the wrong kind of link here.")
-    need(is_tracked(r, repos), f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
+    need(is_tracked(r, repos), f"{key} is in {r}, which isn't in the \"repositories\" setting.")
     return key
 
 
@@ -254,7 +269,7 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
 
 
 def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted"))
+    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted", "workflow"))
     need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
     uid = s.get("user_id")
     need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
