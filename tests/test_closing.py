@@ -264,6 +264,19 @@ class Closure(unittest.TestCase):
                 self.assertNotIn("auto", json.loads(self.outputs()[0]))
                 self.assertIn("Suggested public links", self.cli("review"))
 
+    def test_the_two_closing_times_may_be_seconds_but_not_minutes_apart(self):
+        for when, counted in (("2026-01-01T12:00:01Z", 1), ("2026-01-01T11:59:59Z", 1), ("2026-01-01T12:00:05Z", 1),
+                              ("2026-01-01T12:00:06Z", 0), ("2026-01-01T12:05:00Z", 0)):
+            with self.subTest(when=when):
+                self.api.events = [self.api.event(when=when)]
+                self.cli("sync")
+                self.assertEqual(len(json.loads(self.outputs()[0])["counted"]), counted)
+        # A close, a reopening and another close within the allowance: only the last one can count.
+        self.api.events = [self.api.event(), self.api.event(89, None, "2026-01-01T12:00:01Z", "reopened"),
+                           self.api.event(90, None, "2026-01-01T12:00:02Z")]
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["counted"], [])
+
     def test_other_author_does_not_inherit_credit_from_closing_actor(self):
         prefetch = dict(self.api.pulls[9], pull_request={})
         self.api.responses["!", 1] = ({"items": [prefetch], "total_count": 1, "incomplete_results": False}, False)

@@ -88,10 +88,15 @@ def issue_timeline(api, issue, utc_moment):
     return finalists[0], [at for at, _ in events.values() if at != latest], evidence
 
 
+def same_closing(at, closed_at):
+    """GitHub stamps an issue and its closing event separately, often a second apart."""
+    return abs((at - closed_at).total_seconds()) <= 5
+
+
 def exact_close(repo, close, closed_at):
     at, event = close
     sha = event.get("commit_id")
-    if (at == closed_at and isinstance(sha, str) and SHA.fullmatch(sha)
+    if (same_closing(at, closed_at) and isinstance(sha, str) and SHA.fullmatch(sha)
             and str(event.get("commit_url")).lower() == f"https://api.github.com/repos/{repo}/commits/{sha}"):
         return sha
     return None
