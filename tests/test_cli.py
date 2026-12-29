@@ -546,6 +546,33 @@ class Run(unittest.TestCase):
         self.assertIn("octo/project", error)
         self.assertNotIn("omit-this", error)
 
+    def test_fresh_journal_explains_the_missing_snapshot_until_first_sync(self):
+        self.root = self.root/"fresh-journal"
+        self.cli("init", "--user", "octo", "--repo", REPO)
+        config = (self.root/"fixlog.json").read_bytes()
+        self.assertEqual(json.loads(config)["user"], "octo")
+        for cmd in ("review", "build", "check", "today"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.cli(cmd, rc=2), "fixlog: No records yet; run fixlog sync first.\n")
+                self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["fixlog.json"])
+        self.assertEqual(self.api.calls, [])
+        self.cli("sync")
+        self.assertEqual((self.root/"fixlog.json").read_bytes(), config)
+        self.assertEqual(json.loads(self.outputs()[0])["user_id"], 7)
+        self.assertIn(b"[@octo]", self.outputs()[1])
+        self.cli("check")
+        self.cli("review")
+        self.cli("today")
+
+    def test_corrupt_snapshot_is_not_described_as_missing(self):
+        self.cli("sync")
+        (self.root/"data/records.json").write_text("{")
+        before = self.outputs()
+        for cmd in ("review", "build", "check", "today"):
+            with self.subTest(cmd=cmd):
+                self.assertIn("malformed input", self.cli(cmd, rc=2))
+        self.assertEqual(self.outputs(), before)
+
     def test_init_refuses_overwrite(self):
         self.cli("init", "--user", "octo", rc=2)
         self.assertTrue((self.root/"fixlog.json").exists())

@@ -31,6 +31,13 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
 
 
+def read_saved_snapshot(path):
+    try:
+        return read(path)
+    except FileNotFoundError:
+        raise Problem("No records yet; run fixlog sync first.") from None
+
+
 def write(path, content):
     if path.exists() and path.read_bytes() == content:
         return
@@ -115,7 +122,7 @@ def run(args, api=None):
         when = args.date if args.date is not None else utc_today()
         need(day(when), "Use YYYY-MM-DD for a valid UTC date.")
         c = configuration(read(config_path))
-        print(date_view(c, validate_state(c, read(state_path)), when))
+        print(date_view(c, validate_state(c, read_saved_snapshot(state_path)), when))
         return 0
     initial = config_path.read_bytes()
     c = configuration(json.loads(initial, object_pairs_hook=pairs))
@@ -129,7 +136,7 @@ def run(args, api=None):
               else "No curation change.")
         return 0
     if args.command == "review":
-        state = validate_state(c, read(state_path))
+        state = validate_state(c, read_saved_snapshot(state_path))
         excluded = set(c["exclude"])
         visible = list(journal_entries(c, state))
         linked = {subject(e) for e in visible}
@@ -147,7 +154,7 @@ def run(args, api=None):
                 print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
         return 0
     if args.command == "check":
-        state = validate_state(c, read(state_path))
+        state = validate_state(c, read_saved_snapshot(state_path))
         need(readme.is_file() and readme.read_bytes() == render(c, state).encode(),
              "README differs from the current records; run fixlog build.")
         print("README and records agree. This was an offline check.")
@@ -169,7 +176,7 @@ def run(args, api=None):
                     and recorded_facts(old) == recorded_facts(state)):
                 state = old
         else:
-            state = validate_state(c, read(state_path))
+            state = validate_state(c, read_saved_snapshot(state_path))
         rendered = render(c, state).encode("utf-8")
         need(config_path.read_bytes() == initial, "Configuration changed during processing; retry.")
         if args.command == "sync" and state is not old:

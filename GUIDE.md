@@ -1,30 +1,86 @@
 # Using FixLog
 
-FixLog turns public GitHub contributions into an evidence-linked journal. It can add a bug when GitHub records exactly which change closed it. Other possible links stay in review for you to decide. The README is generated. It opens with an activity summary and a dated table with direct links to qualifying fixes. Expand the evidence section for notes, extra sources and any reported verification. Monthly bars count records with a current qualifying change once, at their latest recorded UTC date. Edit `fixlog.json`, not the Markdown or observations.
+## Start your own journal in five steps
 
-## Get started
+1. **Create a new GitHub repository.** Leave it empty: do not add a README, license or `.gitignore` on GitHub. `fixlog init` will not start in a repository with a README. Do not fork a journal with someone else's saved records.
 
-Python 3.10 or newer; no runtime dependencies, AI service, server, or GitHub CLI.
+2. **Install FixLog** with Python 3.10 or newer. It has no runtime dependencies. This installs the current CLI from main; the workflow below pins the exact action it runs.
 
-```sh
-git clone https://github.com/jguida941/fixlog.git
-cd fixlog
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-fixlog --help
-```
+   ```sh
+   python3 -m venv "$HOME/.venvs/fixlog"
+   . "$HOME/.venvs/fixlog/bin/activate"
+   python -m pip install 'git+https://github.com/jguida941/FixLog.git@main'
+   ```
 
-From the source checkout, `python3 -m fixlog` also works without installation. To create a separate journal:
+3. **Clone and initialize your repository.** Replace `YOUR_LOGIN`, `YOUR_JOURNAL` and `OWNER/PROJECT`. You can track another public project where you contribute. Repeat `--repo` for more sources.
 
-```sh
-mkdir my-journal && cd my-journal
-fixlog init --user octocat --repo octocat/hello-world --since 2026-01-01
-fixlog sync
-fixlog review
-```
+   ```sh
+   git clone "https://github.com/YOUR_LOGIN/YOUR_JOURNAL.git"
+   cd YOUR_JOURNAL
+   fixlog init --user YOUR_LOGIN --repo OWNER/PROJECT
+   ```
 
-The optional inclusive UTC discovery date limits searches: creation date for issues, last update for PRs, and author date for commits. An older PR that changes during the window can now appear in review; the update alone says nothing about whether it fixed a defect. GitHub search only covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. Repeat `--repo` or edit the repository list to include both personal and external projects. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If a login is reused by a different account, sync refuses to attach the previous history to it. Init won't replace an existing README.
+4. **Create `.github/workflows/sync.yml`** and paste this complete workflow:
+
+   ```yaml
+   name: Refresh public fix history
+   on:
+     workflow_dispatch:
+     push:
+       branches: ['**']
+       paths:
+         - fixlog.json
+         - .github/workflows/sync.yml
+     schedule:
+       - cron: '37 8 * * *'
+
+   permissions:
+     contents: write
+
+   concurrency:
+     group: fixlog-public-history
+     cancel-in-progress: false
+
+   jobs:
+     refresh:
+       if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+       runs-on: ubuntu-24.04
+       steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+         - name: Sync and check
+           uses: jguida941/FixLog@2da207688ff45c288bceadb2fb0c84d56d376804
+           env:
+             FIXLOG_GITHUB_TOKEN: ${{ github.token }}
+         - name: Commit generated files if changed
+           shell: bash
+           env:
+             FIXLOG_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+           run: |
+             if ! [[ "$GITHUB_REF" == "refs/heads/$FIXLOG_DEFAULT_BRANCH" ]]; then
+               echo "Skipping publication: this is not the exact default branch."
+               exit 0
+             fi
+             git add -- README.md data/records.json
+             if git diff --cached --quiet; then exit 0; fi
+             git config user.name "github-actions[bot]"
+             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+             git commit -m "Refresh public fix history"
+             git push
+   ```
+
+5. **Commit and push.** The journal needs Actions enabled and permission for the workflow token to write to the default branch. On GitHub, open **Actions → Refresh public fix history**. If no first run is listed, select **Run workflow**. A successful run adds the README and records; `git pull` brings them to your clone.
+
+   ```sh
+   git add -- fixlog.json .github/workflows/sync.yml
+   git commit -m "Start my FixLog journal"
+   git push -u origin HEAD
+   ```
+
+## How the journal works
+
+FixLog records a bug automatically if GitHub identifies exactly which public change closed it. Other possible links stay in review. The generated README shows direct links to qualifying fixes; expand the evidence section for notes, extra sources and any reported verification. Monthly bars count each record once at its latest qualifying UTC date. Edit `fixlog.json`, not the generated Markdown or observations.
+
+An optional `--since YYYY-MM-DD` gives an inclusive UTC discovery date: issue creation, PR last update, or commit author date. GitHub search covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. A PR's update alone says nothing about whether it fixed a bug. Use lowercase GitHub logins and repository names. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If another account reuses the login, sync refuses to attach the previous history to it.
 
 ## What gets added automatically?
 
@@ -140,13 +196,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 
 ## Scheduled updates
 
-The included workflow runs daily at **08:37 UTC** and can be launched with **Actions → Refresh public fix history → Run workflow**. A push that changes `fixlog.json` or the refresh workflow also triggers a refresh on the default branch. A generated-only README and snapshot push does not trigger another refresh. Run `fixlog sync` and `fixlog check` before committing curation so that commit is already consistent. A later refresh cannot change the earlier commit's CI result. Enable Actions and permit the GitHub Actions token to update the target repository; branch rules can require a separate publication step. Only changed generated files are committed. No token is needed for offline use. Fork this repo and adjust `fixlog.json` to use the complete example, or call the composite action from your own checked-out journal:
-
-```yaml
-- uses: jguida941/fixlog@YOUR_REVIEWED_COMMIT_SHA
-```
-
-That action updates files only. Your workflow chooses whether to commit them. Pin a real reviewed release commit in place of the placeholder. It requires a Linux runner with Python 3.10+ and a checked-out journal in the workspace.
+The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration or workflow, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. If a push is refused because the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. No token is needed for offline commands.
 
 ## Developing
 
