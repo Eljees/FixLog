@@ -110,8 +110,14 @@ class Today(unittest.TestCase):
         state = validate_state(c, self.state)
         c["entries"][0]["title"] += " | literal"
         doc = render(c, state)
-        self.assertIn("| 2026-02 | 1 |", doc)
-        self.assertIn("| 2026-01 | 2 |", doc)
+        self.assertNotIn("Monthly activity", doc)
+        # Moving only one credited direct change fills a third month.
+        third = json.loads(json.dumps(state))
+        third["items"][DIRECT]["date"] = "2026-03-01"
+        three = render(c, third)
+        self.assertLess(three.index("| Date | Project |"), three.index("### Monthly activity"))
+        for month in ("2026-01", "2026-02", "2026-03"):
+            self.assertIn(f"| {month} | 1 |", three)
         self.assertIn("3 recorded fixes** across 1 public project.", doc)
         self.assertIn(r"First qualifying defect \| literal", doc)
         self.assertEqual(doc.count("<details>"), 1)

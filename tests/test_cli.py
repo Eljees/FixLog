@@ -264,7 +264,7 @@ class Run(unittest.TestCase):
     def test_tip_only_churn_keeps_bytes_until_the_first_check_of_a_new_utc_month(self):
         self.sync_on("2026-12-09")
         original = self.outputs()
-        self.assertIn(b"Last recorded check: 2026-12-09 (UTC)", original[1])
+        self.assertIn(b"Last saved check: 2026-12-09 (UTC)", original[1])
         for when, tip in (("2026-12-15", "c"*40), ("2026-12-31", "d"*40)):
             self.api.calls.clear()
             self.api.tip = tip
@@ -276,7 +276,7 @@ class Run(unittest.TestCase):
         saved = json.loads(refreshed[0])
         self.assertEqual(saved["checked"], "2027-01-01")
         self.assertEqual(saved["repos"][REPO]["default_tip"], "d"*40)
-        self.assertIn(b"Last recorded check: 2027-01-01 (UTC)", refreshed[1])
+        self.assertIn(b"Last saved check: 2027-01-01 (UTC)", refreshed[1])
         self.api.tip = "e"*40
         self.sync_on("2027-01-02")
         self.assertEqual(self.outputs(), refreshed)
@@ -319,7 +319,7 @@ class Run(unittest.TestCase):
         self.cli("build")
         self.cli("check")
         self.assertEqual(self.api.calls, [])
-        self.assertIn(b"Last recorded check: no date saved yet", self.outputs()[1])
+        self.assertIn(b"Last saved check: no date saved yet", self.outputs()[1])
         self.assertEqual(legacy.read_bytes(), before)
         self.sync_on("2026-01-02")
         self.assertEqual(json.loads(legacy.read_bytes())["checked"], "2026-01-02")

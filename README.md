@@ -2,36 +2,23 @@
 
 # FixLog
 
-[@jguida941](https://github.com/jguida941) has **9 recorded fixes** across 3 public projects.
+[@jguida941](https://github.com/jguida941) has **9 recorded fixes** across 3 public projects. The table links problems, changes and tests where available. FixLog checks the change's GitHub record, not that the bug is gone.
 
-Last recorded check: 2026-12-29 (UTC).
-
-A linked change is not proof the bug is gone.
-
-[Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)
-
-### Monthly activity
-
-Records with a linked default-branch change, grouped by their latest recorded date (UTC). One count per record, not per PR.
-
-| Month | Records | Relative activity |
-| --- | ---: | --- |
-| 2026-12 | 8 | `████████████` |
-| 2026-11 | 1 | `██` |
+Last saved check: 2026-12-29 (UTC) · [Records](fixlog.json) · [GitHub facts](data/records.json) · [Make your own](https://github.com/jguida941/fixlog/blob/main/GUIDE.md)
 
 ## History
 
 | Date | Project | Problem | Fix | Test |
 | --- | --- | --- | --- | --- |
-| 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) | [test](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) |
-| 2026-12-28 | jguida941/pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) |
-| 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Clicking Run during a layout change discarded the new trace](https://github.com/jguida941/dijkstra-dashboard/issues/13) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Long edge weights could disappear behind nodes](https://github.com/jguida941/dijkstra-dashboard/issues/19) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
-| 2026-12-16 | jguida941/dijkstra-dashboard | [Nodes and edge weights could overlap in tiny layouts](https://github.com/jguida941/dijkstra-dashboard/issues/20) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
-| 2026-11-30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
+| 2026‑12‑28 | pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) | [test](https://github.com/jguida941/pysort-visualizer/blob/18a67faad1be9214ea1857d6b103e46f3043cede/tests/test_benchmark_timing.py) |
+| 2026‑12‑28 | pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L760) |
+| 2026‑12‑28 | pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) | [test](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) |
+| 2026‑12‑16 | dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
+| 2026‑12‑16 | dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/ui/test_run_transition.py#L31-L50) |
+| 2026‑12‑16 | dijkstra-dashboard | [Clicking Run during a layout change discarded the new trace](https://github.com/jguida941/dijkstra-dashboard/issues/13) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |  |
+| 2026‑12‑16 | dijkstra-dashboard | [Long edge weights could disappear behind nodes](https://github.com/jguida941/dijkstra-dashboard/issues/19) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L12-L61) |
+| 2026‑12‑16 | dijkstra-dashboard | [Nodes and edge weights could overlap in tiny layouts](https://github.com/jguida941/dijkstra-dashboard/issues/20) | [PR #21](https://github.com/jguida941/dijkstra-dashboard/pull/21) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/528c45d026396a29a17aa2b0eec0f74db881f3c3/tests/ui/test_cost_labels_ui.py#L93-L115) |
+| 2026‑11‑30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
 
 <details>
 <summary>Show source links and notes</summary>
@@ -49,17 +36,17 @@ Records with a linked default-branch change, grouped by their latest recorded da
 
 **On default branch** · 2026-12-28 UTC · Issue closed
 
-Addresses the reported repair cases involving symbolic links. This is not a claim about hard-link detection or all platforms.
+Found in the draft of the new launcher and fixed before that launcher reached main.
 
 - Issue: [#11](https://github.com/jguida941/pysort-visualizer/issues/11)
 - [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): linked by hand; commit authored by the profile account; on the default branch.
-- Linked test for [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): [tests/test\_start\_script.py\#L684-L742](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) (source only; not a test run).
+- Linked test for [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): [tests/test\_start\_script.py\#L684-L760](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L760) (source only; not a test run).
 
 ### Launcher could misread which dependencies were usable
 
 **On default branch** · 2026-12-28 UTC · Issue closed
 
-Addresses the reported dependency-readiness cases. This is not a claim that every damaged package record can be detected.
+Found in the draft of the new launcher and fixed before that launcher reached main. The older launcher had one of these cases: a pip setting could make it record an installation that never happened.
 
 - Issue: [#12](https://github.com/jguida941/pysort-visualizer/issues/12)
 - [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): linked by hand; commit authored by the profile account; on the default branch.

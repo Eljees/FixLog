@@ -43,18 +43,11 @@ def render(config, state):
     project_word = "project" if projects == 1 else "projects"
     lead = f"{profile} has **{count} recorded {fix_word}** across {projects} public {project_word}."
     checked = f"{state['checked']} (UTC)" if "checked" in state else "no date saved yet"
-    out = [MARK, "", "# FixLog", "", lead]
-    out += ["", f"Last recorded check: {checked}.",
-           "", "A linked change is not proof the bug is gone.",
-           "", "[Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)"]
-    if months:
-        peak = max(months.values())
-        out += ["", "### Monthly activity", "",
-                "Records with a linked default-branch change, grouped by their latest recorded date (UTC). One count per record, not per PR.",
-                "", "| Month | Records | Relative activity |", "| --- | ---: | --- |"]
-        for month, count in sorted(months.items(), reverse=True):
-            width = (12 * count + peak - 1) // peak
-            out.append(f"| {month} | {count} | `{'█' * width}` |")
+    out = [MARK, "", "# FixLog", "",
+           lead + " The table links problems, changes and tests where available. "
+                  "FixLog checks the change's GitHub record, not that the bug is gone.", "",
+           f"Last saved check: {checked} · [Records](fixlog.json) · [GitHub facts](data/records.json) · "
+           "[Make your own](https://github.com/jguida941/fixlog/blob/main/GUIDE.md)"]
     out += ["", "## History", ""]
     if not rows:
         out.append("No curated entries yet. Discover contributions, then record the defect each change addressed.")
@@ -67,7 +60,10 @@ def render(config, state):
             active, _ = checked_tests(e, state)
             hrefs = [href for ref, _, href in active if ref in fixes]
             test_cell = ", ".join(f"[{'test' if i == 1 else f'test {i}'}]({href})" for i, href in enumerate(hrefs, 1))
-            out.append(f"| {date} | {plain(repo)} | {named_link} | {fix_cell} | {test_cell} |")
+            owner, name = repo.split("/")
+            project = name if owner == config["user"] else repo
+            shown_date = date.replace("-", "‑")
+            out.append(f"| {shown_date} | {plain(project)} | {named_link} | {fix_cell} | {test_cell} |")
         out += ["", "<details>", "<summary>Show source links and notes</summary>", ""]
     for date, key, e, label, proof, _ in rows:
         repo, _, _ = ref_parts(key)
@@ -120,4 +116,12 @@ def render(config, state):
         out.append("")
     if rows:
         out.append("</details>")
+    if len(months) >= 3:
+        peak = max(months.values())
+        out += ["", "### Monthly activity", "",
+                "Records with a linked default-branch change, grouped by their latest recorded date (UTC). One count per record, not per PR.",
+                "", "| Month | Records | Relative activity |", "| --- | ---: | --- |"]
+        for month, count in sorted(months.items(), reverse=True):
+            width = (12 * count + peak - 1) // peak
+            out.append(f"| {month} | {count} | `{'█' * width}` |")
     return "\n".join(out).rstrip() + "\n"

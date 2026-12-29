@@ -80,7 +80,7 @@
       "title": "Playback and benchmark timing were conflated"
     },
     {
-      "description": "Addresses the reported repair cases involving symbolic links. This is not a claim about hard-link detection or all platforms.",
+      "description": "Found in the draft of the new launcher and fixed before that launcher reached main.",
       "implementations": [
         {
           "ref": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
@@ -93,12 +93,12 @@
         "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
       },
       "tests": [
-        "tests/test_start_script.py#L684-L742"
+        "tests/test_start_script.py#L684-L760"
       ],
       "title": "Launcher repairs could change files outside the environment"
     },
     {
-      "description": "Addresses the reported dependency-readiness cases. This is not a claim that every damaged package record can be detected.",
+      "description": "Found in the draft of the new launcher and fixed before that launcher reached main. The older launcher had one of these cases: a pip setting could make it record an installation that never happened.",
       "implementations": [
         {
           "ref": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
