@@ -243,6 +243,14 @@ def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=Fal
             "sha": ident}
 
 
+def named_repo(api, r):
+    try:
+        return public_repo(api, r)
+    except MissingArtifact:
+        raise Problem(f"{r} isn't public under this name any more. If it was renamed, use the new name throughout "
+                      "fixlog.json. If it is gone or private, remove it and its entries. Nothing was changed.") from None
+
+
 def collect(api, config, previous=None):
     """Build the entire next snapshot in memory; an incomplete source is not a deletion signal."""
     user = config["user"]
@@ -251,7 +259,7 @@ def collect(api, config, previous=None):
     need(previous.get("user_id", uid) == uid, "Profile login now identifies a different account; previous history was not replaced.")
     repos = config["repositories"]
     # Authorization credentials, if present, are never used to decide that a source is public.
-    metadata = {r: public_repo(api, r) for r in sorted(repos)}
+    metadata = {r: named_repo(api, r) for r in sorted(repos)}
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": []}
     found = set()
     hints, references = {}, {}

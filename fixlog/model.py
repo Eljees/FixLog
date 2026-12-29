@@ -62,7 +62,8 @@ def keys(value, required, optional=()):
 
 def scoped(key, repos, kinds="#!@"):
     r, k, _ = ref_parts(key)
-    need(r in repos and k in kinds, "Artifact is outside the configured public sources or has the wrong kind.")
+    need(k in kinds, f"{key} is the wrong kind of link here.")
+    need(r in repos, f"{key} is in {r}, which isn't in \"repositories\" in fixlog.json.")
     return key
 
 
