@@ -136,11 +136,24 @@ class Closure(unittest.TestCase):
         self.assertIn(b"GitHub closing event", self.outputs()[1])
         self.assertIn(b"tests/a.py", self.outputs()[1])
 
+    def test_ordinary_file_names_with_brackets_spaces_or_signs_can_be_linked(self):
+        self.cli("sync")
+        for path, link in (("app/[id]/page.test.tsx#L3-L9", "app/%5Bid%5D/page.test.tsx#L3-L9"),
+                           ("tests/my test (1).py", "tests/my%20test%20%281%29.py"),
+                           ("src/@types/a+b.test.ts", "src/%40types/a%2Bb.test.ts"),
+                           ("tests/prüfung.py", "tests/pr%C3%BCfung.py")):
+            with self.subTest(path=path):
+                self.cli("add", REPO+"#4", "--test", path)
+                self.cli("build")
+                self.assertIn(f"](https://github.com/{REPO}/blob/{SHA}/{link})".encode(), self.outputs()[1])
+                self.cli("check")
+
     def test_bad_test_sources_leave_all_three_files_alone(self):
         self.cli("sync")
         config = self.root/"fixlog.json"
         before = (config.read_bytes(), self.outputs())
-        for bad in ("../escape.py", "/outside.py", "https://host/path", "ok.py#L20-L10", "x.py#L0", "x.py#L1-L1000001"):
+        for bad in ("../escape.py", "/outside.py", "https://host/path", "ok.py#L20-L10", "x.py#L0", "x.py#L1-L1000001",
+                    "a/../b.py", "a//b.py", "a/", "a\\b.py", "a%2fb.py", "a.py?raw=1", "a\nb.py", " a.py"):
             with self.subTest(path=bad):
                 self.cli("add", REPO+"#4", "--test", bad, rc=2)
                 self.assertEqual((config.read_bytes(), self.outputs()), before)
