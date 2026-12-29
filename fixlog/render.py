@@ -32,17 +32,22 @@ def render(config, state):
     rows.sort(key=lambda row: row[0], reverse=True)
     months = Counter(date[:7] for date, _, _, _, _, fixes in rows if fixes)
     count = sum(months.values())
+    reported = sum(1 for _, _, entry, _, _, fixes in rows if fixes and "maintainer_record" in entry)
     projects = len({ref_parts(key)[0] for _, key, _, _, _, fixes in rows if fixes})
     profile = f"[@{config['user']}](https://github.com/{config['user']})"
     if count:
         record_word = "record" if count == 1 else "records"
         project_word = "project" if projects == 1 else "projects"
-        lead = (f"{profile} has **{count} bug {record_word} with a linked change on the default branch** "
+        kind = "" if reported else "bug "
+        lead = (f"{profile} has **{count} {kind}{record_word} with a linked change on the default branch** "
                 f"across {projects} public {project_word}.")
     else:
         lead = f"{profile} has no bug records with a linked change on the default branch yet."
     checked = f"{state['checked']} (UTC)" if "checked" in state else "no date saved yet"
-    out = [MARK, "", "# FixLog", "", lead, "", f"Last recorded check: {checked}.",
+    out = [MARK, "", "# FixLog", "", lead]
+    if reported:
+        out += ["", f"Maintainer-linked closed issues: **{reported}**. A linked report is not an independent test or a bug classification."]
+    out += ["", f"Last recorded check: {checked}.",
            "", "A linked change is not proof the bug is gone.",
            "", "[Use FixLog for your own history](https://github.com/jguida941/fixlog/blob/main/GUIDE.md) · [Curated records](fixlog.json) · [Observed facts](data/records.json)"]
     if months:
@@ -57,13 +62,15 @@ def render(config, state):
     if not rows:
         out.append("No curated entries yet. Discover contributions, then record the defect each change addressed.")
     else:
-        out += ["| Date (UTC) | Project | Bug | Fix |", "| --- | --- | --- | --- |"]
+        columns = "Issue | Linked change" if reported else "Bug | Fix"
+        out += [f"| Date (UTC) | Project | {columns} |", "| --- | --- | --- | --- |"]
         for date, key, e, label, _, fixes in rows:
             repo, _, _ = ref_parts(key)
             named_link = f"[{plain(e['title'])}]({url(key)})"
             if e.get("featured"):
                 named_link = f"**{named_link}**"
-            shown_status = f"{label} (GitHub-linked)" if "closing_record" in e else label
+            kind = "GitHub-linked" if "closing_record" in e else "maintainer-linked" if "maintainer_record" in e else ""
+            shown_status = f"{label} ({kind})" if kind else label
             fix_cell = f"{shown_status}: {', '.join(link(k, repo) for k in fixes)}" if fixes else shown_status
             out.append(f"| {date} | {plain(repo)} | {named_link} | {fix_cell} |")
         out += ["", "<details>", "<summary>Show source links and notes</summary>", ""]
@@ -87,7 +94,8 @@ def render(config, state):
                 locus += " of a fork"
             actor = (("PR submitted by the profile account" if ref_parts(k)[1] == "!" else "commit authored by the profile account")
                      if fact["own"] else "not credited to the profile account")
-            relationship = "GitHub-recorded closure" if item["relation"] == "closure" else f"{item['relation']} relationship"
+            relationship = {"closure": "GitHub-recorded closure", "maintainer-link": "Maintainer-linked change"}.get(
+                item["relation"], f"{item['relation']} relationship")
             out.append(f"- {link(k, repo)}: {relationship}; {actor}; {locus}.")
             if "reverted_by" in item:
                 rev = item["reverted_by"]
@@ -97,6 +105,10 @@ def render(config, state):
             r, _, _ = ref_parts(key)
             out.append(f"- [GitHub closing event](https://api.github.com/repos/{r}/issues/events/{e['closing_record']}); "
                        f"issue label: {plain(e['bug_label'])}. This is a linked closure, not a test result.")
+        if "maintainer_record" in e:
+            out.append(f"- [Maintainer's public report]({url(key)}#issuecomment-{e['maintainer_record']}). "
+                       "GitHub recorded references to the PR and merge, not an exact closing commit. "
+                       "FixLog did not rerun the reported check.")
         omitted = False
         sources = e.get("regression_tests", [])
         for source in sorted(sources, key=lambda item: (item["implementation"], item["path"], item.get("lines", []), item["revision"])):

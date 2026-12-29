@@ -31,6 +31,8 @@
        paths:
          - fixlog.json
          - .github/workflows/sync.yml
+         - 'fixlog/**'
+         - action.yml
      schedule:
        - cron: '37 8 * * *'
 
@@ -125,15 +127,18 @@ An optional `--since YYYY-MM-DD` gives an inclusive UTC discovery date: issue cr
 
 ## What gets added automatically?
 
-Configure the public repositories you want to cover. FixLog looks for closing hints such as `Fixes #42`, `Closes example/project#42`, and the equivalent GitHub issue link in an authored PR or commit message to find candidate pairs in the *same* repository. A message can contain several hints, including inside a sentence. Plain references and phrases such as “partially fixes” are ignored. These words are a lookup hint, not evidence that the change fixed anything.
+Configure the public repositories you want to cover. FixLog finds candidate pairs from same-repository closing hints such as `Fixes #42` and from a PR's `Refs #42` list. A message can contain several closing hints, including inside a sentence. A reference or any wording by itself is never credited.
 
-For automatic inclusion, the issue must be closed as completed and have an allowed public bug label. The latest unambiguous GitHub closure event must identify the same public commit and closing instant as the current issue. The change must be attributable to your numeric GitHub account ID and still present on the non-fork repository's default branch. The person closing or merging it can be someone else.
+FixLog distinguishes two kinds of automatically linked record:
 
-The default label is `bug`. Set `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to use other public labels, or `[]` to disable automatic rows. The names are case insensitive. A manually linked change or exclusion overrides automatic discovery. A title or note alone keeps GitHub’s closing evidence. Confirmed rows link the GitHub API event that supports them. The exact GitHub-recorded closure is not a claim of full semantic coverage or independent verification. FixLog cannot infer semantic reversals; use a curated reversal or exclusion where you know about one.
+- **GitHub-linked:** The issue is closed as completed and has an allowed bug label. The latest unambiguous GitHub closure event identifies the same repository, exact commit, and closing instant as the current issue. The change must be attributable to your numeric GitHub account and still be on that repository's default branch. Someone else can close the issue or merge the PR.
+- **Maintainer-linked:** When GitHub records no exact closing commit, a completed issue can have a linked PR supported by a public repository owner's on-branch report. The authored PR must still be on the same public non-fork repository's default branch. The issue timeline must name that exact PR and merge revision, and the same owner account must have submitted the PR, written the issue comment, and closed the issue. Someone else can have reported the issue. An exact statement such as ``Verified on `trunk` at [aaaaaaa](https://github.com/example/project/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) after [PR #51](https://github.com/example/project/pull/51).`` goes at the start of its own comment (an optional heading is fine). The check rejects reports from before the merge, after closure, or from a previous open/close cycle, and explicit partial coverage. Both issue and timeline reads must be closed, but this report is not a claim that their timestamps identify the same event. Competing reports for different PRs stay in review rather than picking one by timestamp. A report may link an unlabeled issue; that does not establish its type or independent verification.
+
+The default bug label is `bug`. Set `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to change it, or `[]` to disable automatic records. Label matching is case insensitive; a report attached to an issue labeled only outside the configured set remains in review. A manually linked change or exclusion overrides automatic discovery. A title or note alone keeps linked evidence. FixLog cannot infer semantic reversals, so record a curated reversal or exclusion where you know about one.
 
 GitHub can omit the closing commit or return different timestamps for an otherwise genuine PR closure. FixLog doesn't guess based on timing or a PR's wording. These cases stay out of the counts. `fixlog review` offers an `add` command with an empty title. Fill in the title using the public issue before running it. It records a reference by default; choose `--full` or `--partial` instead only after checking the relationship. The same limitation applies if a change or link isn't in GitHub's search results.
 
-FixLog rechecks previously bound pairs even if a PR description changes. Automatic rows reflect current exact evidence; a reopen or an unbound re-close can remove one from the view. Git history preserves earlier snapshots. A failed or visibly incomplete timeline read leaves the previous files intact instead of replacing them with a partial result.
+FixLog rechecks previously linked pairs even if a PR description changes. A reopen, a new close without matching evidence, or an implementation no longer on the default branch can remove an automatic record. Git history preserves earlier snapshots. A failed or visibly incomplete timeline read leaves the previous files intact instead of replacing them with a partial result.
 
 ## Curate one entry
 
@@ -237,7 +242,7 @@ FixLog checks comment identity and author, the exact subject and revision, and t
 
 ## Scheduled updates
 
-The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration or workflow, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. The workflow compares its checkout with the live default head before refreshing and again before it can report no changes or publish. A no-change result means the checkout was current at that second read. If the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. Reruns started from a workflow revision without this check still use the old workflow. No token is needed for offline commands.
+The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration, workflow, or local FixLog source, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. The workflow compares its checkout with the live default head before refreshing and again before it can report no changes or publish. A no-change result means the checkout was current at that second read. If the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. Reruns started from a workflow revision without this check still use the old workflow. No token is needed for offline commands.
 
 ## Developing
 

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .closing import MissingArtifact, discover_links, hinted_issues
+from .closing import MissingArtifact, discover_links, hinted_issues, referenced_issues
 from .model import Problem, SHA, login, need, ref_parts, repo, subject, text_value, url
 
 
@@ -116,7 +116,7 @@ def profile_id(api, user):
     return obj["id"]
 
 
-def search(api, r, user, kind, since, uid=None, hints=None):
+def search(api, r, user, kind, since, uid=None, hints=None, references=None):
     uid = profile_id(api, user) if uid is None else uid
     commits = kind == "@"
     endpoint = "commits" if commits else "issues"
@@ -161,6 +161,10 @@ def search(api, r, user, kind, since, uid=None, hints=None):
                 found_issues = hinted_issues(r, text)
                 if found_issues:
                     hints.setdefault(key, set()).update(found_issues)
+                if references is not None and kind == "!":
+                    suggested = referenced_issues(r, text) - found_issues
+                    if suggested:
+                        references.setdefault(key, set()).update(suggested)
         if not nxt:
             need(len(result) == expected, "Incomplete search pagination; history was not replaced.")
             return result
@@ -189,7 +193,7 @@ def on_default(api, r, info, sha, tips):
     return included
 
 
-def artifact(api, key, uid, info, tips, *, issues=None, optional=False):
+def artifact(api, key, uid, info, tips, *, issues=None, pulls=None, optional=False):
     r, kind, ident = ref_parts(key)
     col = {"#": "issues", "!": "pulls", "@": "commits"}[kind]
     obj, _ = api.get(f"/repos/{r}/{col}/{ident}")
@@ -225,8 +229,12 @@ def artifact(api, key, uid, info, tips, *, issues=None, optional=False):
             if base["ref"] == info["default_branch"]:
                 placement = ("merged-default" if on_default(api, r, info, obj["merge_commit_sha"], tips)
                              else "merged-not-contained")
-            return {**identity, "state": placement,
-                    "date": utc_day(obj["merged_at"]), "sha": obj["merge_commit_sha"]}
+            merged = utc_moment(obj["merged_at"])
+            if pulls is not None:
+                prose = obj.get("body")
+                pulls[key] = {"merged_at": merged, "branch": base["ref"],
+                              "body": prose if isinstance(prose, str) else ""}
+            return {**identity, "state": placement, "date": merged.date().isoformat(), "sha": obj["merge_commit_sha"]}
         return {**identity, "state": "open" if obj["state"] == "open" else "closed-unmerged",
                 "date": utc_day(obj["created_at"] if obj["state"] == "open" else obj["closed_at"])}
     need(obj.get("sha") == ident, "Commit identity mismatch.")
@@ -265,13 +273,13 @@ def collect(api, config, previous=None):
     metadata = {r: public_repo(api, r) for r in sorted(repos)}
     next_state = {"version": 1, "user": user, "user_id": uid, "repos": {}, "items": {}, "candidates": [], "verified": {}}
     found = set()
-    hints = {}
+    hints, references = {}, {}
     known = previous.get("repos", {})
     for r, info in metadata.items():
         need(r not in known or known[r]["id"] == info["id"], "Repository identity changed; review before replacing history.")
         next_state["repos"][r] = {k: info[k] for k in ("id", "fork")}
         for kind in "#!@":
-            found.update(search(api, r, user, kind, config.get("since"), uid, hints))
+            found.update(search(api, r, user, kind, config.get("since"), uid, hints, references))
     # Earlier discoveries are historical candidates, not claims of present integration.
     if previous.get("user_id") == uid:
         found.update(k for k in previous.get("candidates", []) if ref_parts(k)[0] in repos)
@@ -285,11 +293,11 @@ def collect(api, config, previous=None):
             needed.add(impl["ref"])
             if "reverted_by" in impl:
                 needed.add(impl["reverted_by"])
-    tips, observed, issues = {}, {}, {}
+    tips, observed, issues, pulls = {}, {}, {}, {}
 
     def observe(k, *, optional=False):
         if k not in observed:
-            fact = artifact(api, k, uid, metadata[ref_parts(k)[0]], tips, issues=issues, optional=optional)
+            fact = artifact(api, k, uid, metadata[ref_parts(k)[0]], tips, issues=issues, pulls=pulls, optional=optional)
             old = previous.get("items", {}).get(k, {})
             if fact and fact["state"] == "open" and "#" in k and old.get("state") in ("closed", "reopened"):
                 fact["state"] = "reopened"
@@ -299,7 +307,7 @@ def collect(api, config, previous=None):
     for k in sorted(needed):
         next_state["items"][k] = observe(k)
     next_state["auto"], next_state["suggestions"] = {}, []
-    discover_links(api, config, next_state, previous, hints, observe, issues, utc_moment)
+    discover_links(api, config, next_state, previous, hints, references, observe, issues, pulls, utc_moment)
     for key in ("auto", "suggestions"):
         if not next_state[key]:
             del next_state[key]

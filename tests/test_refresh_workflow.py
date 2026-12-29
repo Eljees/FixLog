@@ -117,6 +117,12 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         for line in self.env["FIXLOG_CHECK_HEAD"].splitlines():
             self.assertIn("               " + line, guide)
 
+    def test_refresh_push_paths_cover_source_but_not_generated_outputs(self):
+        block = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", self.workflow)
+        self.assertIsNotNone(block)
+        paths = [item.strip("'\"") for item in re.findall(r"(?m)^      - ([^\n]+)", block[1])]
+        self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml"])
+
     def test_current_noop_does_not_create_a_commit(self):
         self.assert_ok(self.early())
         result = self.final()

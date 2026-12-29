@@ -92,6 +92,8 @@ def date_view(config, state, when):
         changes = sorted(key for key, row in qualifying_changes(entry, state) if row["date"] == when)
         if changes:
             note = f" (issue {state['items'][anchor]['state']})" if "issue" in entry else ""
+            if "maintainer_record" in entry:
+                note += " (maintainer-linked)"
             out.append(f"{anchor} | {entry['title']}{note}")
             for key in changes:
                 basis = "PR merge date" if ref_parts(key)[1] == "!" else "Committer date, not landing date"

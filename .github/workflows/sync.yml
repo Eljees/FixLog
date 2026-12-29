@@ -6,6 +6,8 @@ on:
     paths:
       - fixlog.json
       - .github/workflows/sync.yml
+      - 'fixlog/**'
+      - action.yml
   schedule:
     - cron: '37 8 * * *'
 

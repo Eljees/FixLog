@@ -103,11 +103,19 @@ def journal_entries(config, state):
     labels = bug_labels(config)
     automatic = {}
     for issue, observed in state.get("auto", {}).items():
-        if issue not in excluded and observed["ref"] not in excluded and observed["bug_label"] in labels:
-            _, _, number = ref_parts(issue)
-            automatic[issue] = {"issue": issue, "title": f"Public issue #{number}", "closing_record": observed["event_id"],
-                                "bug_label": observed["bug_label"],
-                                "implementations": [{"ref": observed["ref"], "relation": "closure"}]}
+        if issue in excluded or observed["ref"] in excluded:
+            continue
+        _, _, number = ref_parts(issue)
+        if "comment_id" in observed and labels:
+            evidence = {"maintainer_record": observed["comment_id"]}
+            relation = "maintainer-link"
+        elif observed.get("bug_label") in labels:
+            evidence = {"closing_record": observed["event_id"], "bug_label": observed["bug_label"]}
+            relation = "closure"
+        else:
+            continue
+        automatic[issue] = {"issue": issue, "title": f"Public issue #{number}", **evidence,
+                            "implementations": [{"ref": observed["ref"], "relation": relation}]}
     for entry in config["entries"]:
         key = subject(entry)
         if key in excluded:
@@ -238,16 +246,21 @@ def validate_state(c, s, *, allow_unpinned=False):
     need(isinstance(auto, dict) and isinstance(suggestions, list), "Malformed discovery records.")
     for issue, evidence in auto.items():
         repo, _, _ = ref_parts(scoped(issue, s["repos"], "#"))
-        keys(evidence, ("ref", "revision", "event_id", "bug_label"))
-        change = scoped(evidence["ref"], s["repos"], "!@")
-        row = s["items"].get(change, {})
+        reported = isinstance(evidence, dict) and "comment_id" in evidence
+        keys(evidence, ("ref", "revision", "event_id", "comment_id" if reported else "bug_label"))
+        change = scoped(evidence["ref"], s["repos"], "!" if reported else "!@")
+        row, issue_row = s["items"].get(change, {}), s["items"].get(issue, {})
         need(ref_parts(change)[0] == repo and not s["repos"][repo]["fork"]
              and row.get("own") is True and row.get("state") in ("merged-default", "default")
-             and s["items"].get(issue, {}).get("state") == "closed"
+             and issue_row.get("state") == "closed"
              and isinstance(evidence["revision"], str) and row.get("sha") == evidence["revision"]
-             and type(evidence["event_id"]) is int and evidence["event_id"] > 0
-             and text_value(evidence["bug_label"], 80)
-             and evidence["bug_label"] == evidence["bug_label"].casefold(), "Invalid recorded closure binding.")
+             and type(evidence["event_id"]) is int and evidence["event_id"] > 0, "Invalid recorded closure binding.")
+        if reported:
+            need(type(evidence["comment_id"]) is int and evidence["comment_id"] > 0,
+                 "Invalid recorded maintainer link.")
+        else:
+            need(text_value(evidence["bug_label"], 80)
+                 and evidence["bug_label"] == evidence["bug_label"].casefold(), "Invalid recorded bug label.")
     seen = set()
     for row in suggestions:
         keys(row, ("issue", "ref"))
