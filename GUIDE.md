@@ -203,7 +203,7 @@ fixlog add 'example/project#42' --test 'tests/test_conversion.py#L20-L29'
 fixlog build
 ```
 
-Repeat `--test` for more paths. Put quotes around a path with spaces, brackets or `#`. FixLog uses the one credited change in the saved facts, including for automatically linked issues; no commit ID or manual fix relationship is needed. The file and optional positive, inclusive line range are editorial pointers. FixLog checks the path spelling and line-range order; it does not check that the file or those lines exist, and does not run the tests. They are not verification. If the credited change or revision changes, the old links disappear and `fixlog review` names them. Inspect the new source and pass only the paths you wish to attach there. FixLog never moves the remaining paths to the new revision for you.
+Repeat `--test` for more paths. Put quotes around a path with spaces, brackets or `#`. FixLog uses the one credited change in the saved facts, including for automatically linked issues; no commit ID or manual fix relationship is needed. If two changes are credited, name the one the test belongs to in the same command, such as `--full 'example/project!43' --test PATH`. The file and optional positive, inclusive line range are editorial pointers. FixLog checks the path spelling and line-range order; it does not check that the file or those lines exist, and does not run the tests. They are not verification. If the credited change or revision changes, the old links disappear and `fixlog review` names them. Inspect the new source and pass only the paths you wish to attach there. FixLog never moves the remaining paths to the new revision for you.
 
 ### Upgrading an older journal
 

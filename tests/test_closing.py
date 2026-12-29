@@ -148,6 +148,26 @@ class Closure(unittest.TestCase):
                 self.assertIn(f"](https://github.com/{REPO}/blob/{SHA}/{link})".encode(), self.outputs()[1])
                 self.cli("check")
 
+    def test_a_test_goes_to_the_named_change_when_two_are_credited(self):
+        self.api.pulls[11] = pr(11)
+        key, link = REPO+"#4", f"](https://github.com/{REPO}/blob/{SHA}/"
+        self.cli("add", key, "--title", "Fixed in two parts", "--full", REPO+"!9", "--full", REPO+"!11")
+        self.cli("sync")
+        config = self.root/"fixlog.json"
+        before = config.read_bytes()
+        self.assertIn("--full owner/repo!7 --test PATH", self.cli("add", key, "--test", "tests/a.py", rc=2))
+        self.assertEqual(config.read_bytes(), before)
+        self.cli("add", key, "--full", REPO+"!11", "--test", "tests/a.py")
+        self.cli("add", key, "--full", REPO+"!11", "--test", "tests/b.py")
+        entry = json.loads(config.read_bytes())["entries"][0]
+        self.assertEqual((entry["tests"], entry["test_source"]["change"]), (["tests/a.py", "tests/b.py"], REPO+"!11"))
+        self.cli("build")
+        self.assertEqual(self.outputs()[1].decode().count(link), 4)
+        # A test for the other change must not quietly replace the ones that are linked and current.
+        before = config.read_bytes()
+        self.assertIn(f"already links tests for {REPO}!11", self.cli("add", key, "--full", REPO+"!9", "--test", "tests/c.py", rc=2))
+        self.assertEqual(config.read_bytes(), before)
+
     def test_bad_test_sources_leave_all_three_files_alone(self):
         self.cli("sync")
         config = self.root/"fixlog.json"
