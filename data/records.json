@@ -105,6 +105,17 @@
     "jguida941/pysort-visualizer@f6471bcf6ec6e37545bb2854eb645fda4a1fd2ef"
   ],
   "checked": "2026-12-29",
+  "counted": [
+    "hypothesisworks/hypothesis#4992",
+    "jguida941/dijkstra-dashboard#11",
+    "jguida941/dijkstra-dashboard#13",
+    "jguida941/dijkstra-dashboard#19",
+    "jguida941/dijkstra-dashboard#20",
+    "jguida941/dijkstra-dashboard#6",
+    "jguida941/pysort-visualizer#1",
+    "jguida941/pysort-visualizer#11",
+    "jguida941/pysort-visualizer#12"
+  ],
   "items": {
     "hypothesisworks/hypothesis!4993": {
       "author_id": 197367371,
