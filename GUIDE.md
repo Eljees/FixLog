@@ -9,7 +9,7 @@
    ```sh
    python3 -m venv "$HOME/.venvs/fixlog"
    . "$HOME/.venvs/fixlog/bin/activate"
-   python -m pip install 'git+https://github.com/jguida941/FixLog.git@1d68b267a146d367c8f14e005785c293001c0715'
+   python -m pip install 'git+https://github.com/jguida941/FixLog.git@37a9be35461845ddcb536ea714337e5b6009a50b'
    ```
 
 3. **Clone and initialize your repository.** Replace `YOUR_LOGIN`, `YOUR_JOURNAL` and `OWNER/PROJECT`. You can track another public project where you contribute. Repeat `--repo` for more sources.
@@ -89,7 +89,7 @@
            run: bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
          - name: Sync and check
            id: journal
-           uses: jguida941/FixLog@1d68b267a146d367c8f14e005785c293001c0715
+           uses: jguida941/FixLog@37a9be35461845ddcb536ea714337e5b6009a50b
            env:
              FIXLOG_GITHUB_TOKEN: ${{ github.token }}
          - name: Commit completed refresh only if changed
