@@ -1,125 +1,61 @@
 # Using FixLog
 
-## Start your own journal in five steps
+## Start your own journal in three steps
 
-1. **Create a new GitHub repository.** Leave it empty: do not add a README, license or `.gitignore` on GitHub. `fixlog init` will not start in a repository with a README. Do not fork a journal with someone else's saved records.
+You need two files in a new repository. FixLog writes the README and the records.
 
-2. **Install FixLog** with Python 3.10 or newer. It has no runtime dependencies. The CLI and the workflow action below use the same fixed revision. Update both pins together when you upgrade.
+1. **Create a new public GitHub repository.** Leave it empty: do not add a README, license or `.gitignore` on GitHub, because FixLog does not replace a README it didn't write. Do not fork a journal with someone else's saved records.
 
-   ```sh
-   python3 -m venv "$HOME/.venvs/fixlog"
-   . "$HOME/.venvs/fixlog/bin/activate"
-   python -m pip install 'git+https://github.com/jguida941/FixLog.git@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c'
+2. **Add `fixlog.json`.** On GitHub, choose **creating a new file** and paste this. Use your GitHub login in lowercase, and list each public repository you want to cover as `owner/name`, also in lowercase. It can be someone else's project that you contribute to.
+
+   ```json
+   {
+     "version": 1,
+     "user": "your-login",
+     "repositories": ["owner/project"],
+     "entries": [],
+     "exclude": []
+   }
    ```
 
-3. **Clone and initialize your repository.** Replace `YOUR_LOGIN`, `YOUR_JOURNAL` and `OWNER/PROJECT`. You can track another public project where you contribute. Repeat `--repo` for more sources.
-
-   ```sh
-   git clone "https://github.com/YOUR_LOGIN/YOUR_JOURNAL.git"
-   cd YOUR_JOURNAL
-   fixlog init --user YOUR_LOGIN --repo OWNER/PROJECT
-   ```
-
-4. **Create `.github/workflows/sync.yml`** and paste this complete workflow:
+3. **Add `.github/workflows/sync.yml`** the same way:
 
    ```yaml
    name: Refresh public fix history
    on:
      workflow_dispatch:
      push:
-       branches: ['**']
-       paths:
-         - fixlog.json
-         - .github/workflows/sync.yml
-         - 'fixlog/**'
-         - action.yml
+       paths: [fixlog.json, .github/workflows/sync.yml]
      schedule:
        - cron: '37 8 * * *'
-
    permissions:
      contents: write
-
    concurrency:
      group: fixlog-public-history
-     cancel-in-progress: false
-
    jobs:
      refresh:
-       if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+       if: github.ref_name == github.event.repository.default_branch
        runs-on: ubuntu-24.04
-       env:
-         FIXLOG_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
        steps:
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-         - name: Check current default head before generation
-           shell: bash
-           env:
-             FIXLOG_CHECK_HEAD: &head_check |
-               lookup_failed() {
-                 echo "Could not verify origin's default head. No refresh was published; check origin and start a fresh run." >&2
-                 exit 1
-               }
-               branch="$FIXLOG_DEFAULT_BRANCH"
-               expected="refs/heads/$branch"
-               if [[ -z "$branch" || "$GITHUB_REF" != "$expected" ]]; then
-                 printf 'Refusing refresh: %s is not the exact default branch %s.\n' "$GITHUB_REF" "$expected" >&2
-                 exit 1
-               fi
-               checkout=$(git rev-parse --verify HEAD 2>/dev/null) || lookup_failed
-               advertised=$(git ls-remote --symref --exit-code origin HEAD 2>/dev/null) || lookup_failed
-               remote_ref=
-               remote_sha=
-               while IFS=$'\t' read -r value target; do
-                 [[ "$target" == HEAD ]] || continue
-                 if [[ "$value" == "ref: refs/heads/"* && -z "$remote_ref" ]]; then
-                   remote_ref=${value#ref: }
-                 elif [[ "$value" =~ ^[0-9a-f]{40}$ && -z "$remote_sha" ]]; then
-                   remote_sha=$value
-                 else
-                   lookup_failed
-                 fi
-               done <<< "$advertised"
-               [[ -n "$remote_sha" ]] && git check-ref-format "$remote_ref" || lookup_failed
-               if [[ "$remote_ref" != "$expected" || "$remote_sha" != "$checkout" ]]; then
-                 printf 'Stale refresh: checkout %s (%s); origin default head %s (%s).\n' \
-                   "$checkout" "$expected" "$remote_sha" "$remote_ref" >&2
-                 echo "Use Actions > Refresh public fix history > Run workflow on the current default branch. Do not rerun the old event." >&2
-                 exit 1
-               fi
-           run: bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
-         - name: Sync and check
-           id: journal
-           uses: jguida941/FixLog@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c
-           env:
-             FIXLOG_GITHUB_TOKEN: ${{ github.token }}
-         - name: Commit completed refresh only if changed
-           shell: bash
-           env:
-             FIXLOG_CHECK_HEAD: *head_check
-             FIXLOG_SUMMARY: ${{ steps.journal.outputs.summary }}
-           run: |
-             bash -euo pipefail -c "$FIXLOG_CHECK_HEAD"
-             git add -- README.md data/records.json
-             if git diff --cached --quiet; then
-               echo "No generated changes to publish."
-               exit 0
-             fi
-             git config user.name "github-actions[bot]"
-             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-             git commit -m "Refresh public fix history" -m "${FIXLOG_SUMMARY:-}"
-             if ! git push origin "HEAD:refs/heads/$FIXLOG_DEFAULT_BRANCH"; then
-               echo "Publication was not confirmed. If the branch advanced, use Run workflow on the current default branch." >&2
-               exit 1
-             fi
+         - uses: jguida941/FixLog@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c
+           with:
+             commit: true
    ```
 
-5. **Commit and push.** The journal needs Actions enabled and permission for the workflow token to write to the default branch. On GitHub, open **Actions → Refresh public fix history**. If no first run is listed, select **Run workflow**. A successful run adds the README and records; `git pull` brings them to your clone.
+Saving the workflow starts the first run. When **Actions → Refresh public fix history** shows a green check, your README is there. If a run fails, its log says why. After that it runs once a day, and each time you change `fixlog.json`.
 
-   ```sh
-   git add -- fixlog.json .github/workflows/sync.yml
-   git commit -m "Start my FixLog journal"
-   git push -u origin HEAD
-   ```
+### Use it from the command line
+
+You only need this to link a test, add a fix by hand or look through suggestions. Install it with Python 3.10 or newer; it has no runtime dependencies. The command and the workflow above use the same fixed revision, so update both together.
+
+```sh
+python3 -m venv "$HOME/.venvs/fixlog"
+. "$HOME/.venvs/fixlog/bin/activate"
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@691d5a459ec71ae5e29c8cf24a3bf30dc34f190c'
+```
+
+Run the commands in a clone of your journal. In an empty clone, `fixlog init --user YOUR_LOGIN --repo OWNER/PROJECT` writes the `fixlog.json` of step 2, and `fixlog sync` writes the records and README; repeat `--repo` for more sources.
 
 ## How the journal works
 
@@ -212,7 +148,7 @@ A linked test points to source; it does not replace a statement by another perso
 ## Rebuild and review
 
 - `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push. Sync compares counted record IDs with the last saved sync, and lists additions and removals by link. The workflow keeps the same summary in the refresh commit. The first sync after upgrading an older snapshot records a baseline rather than guessing which issues just joined.
-- “Last saved check” dates the most recent saved successful refresh, not every run. A successful refresh records changes to observed facts, the first saved default-branch tip for a source, or the first check in a new UTC month. If only existing branch tips moved within the same month, the earlier snapshot is kept. The daily workflow also leaves the snapshot alone when only the list of unlinked public IDs grew, so a new issue or commit by itself makes no commit; that list is saved with the next change, at the start of a month, or when you run `fixlog sync` yourself. A snapshot from before this feature remains usable; its date appears after the next successful sync. The monthly save is not a guarantee that GitHub will consider a bot commit enough activity to keep scheduled workflows enabled.
+- “Last saved check” dates the most recent saved successful refresh, not every run. A successful refresh records changes to observed facts, the first saved default-branch tip for a source, or the first check in a new UTC month. If only existing branch tips moved within the same month, the earlier snapshot is kept. The daily workflow also leaves the snapshot alone when only the list of unlinked public IDs grew, so a new issue or commit by itself makes no commit; that list is saved with the next change, at the start of a month, or when you run `fixlog sync` yourself. A snapshot from before this feature remains usable; its date appears after the next successful sync.
 - `fixlog review` shows copyable commands for suggested links, not confirmed fixes. Add `--all` to also list discovered public IDs that are not already used by visible curation or explicitly excluded. The journal retains past discoveries, so an ID on that list is not a current integration claim.
 - `fixlog today` lists eligible, curated changes from the saved observations for the current UTC date. Use `fixlog today --date 2026-12-16` for another UTC date. For a PR it shows the recorded merge date. For a direct commit still on the repository's default branch, it shows the Git committer date, not when the commit landed on that branch. It uses the same eligibility rules as the journal: no candidate, partial, fork-only, referenced, or known reverted changes. Earlier eligible changes still appear on their own dates, even if a defect has newer changes. A listed change does not imply the issue is resolved or a test ran. This command makes no network requests or writes.
 - `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
@@ -222,7 +158,11 @@ A linked test points to source; it does not replace a statement by another perso
 
 ## Scheduled updates
 
-The workflow above runs daily at **08:37 UTC**, on a default-branch push that changes the configuration, workflow, or local FixLog source, and on demand via GitHub Actions. A generated-only push cannot start another refresh. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result. The action uses the provided token for public API reads, checks the results, and does not publish by itself. The final step commits only changed generated files. Branch rules may require a separately approved way to publish. The workflow compares its checkout with the live default head before refreshing and again before it can report no changes or publish. A no-change result means the checkout was current at that second read. If the branch moved, use **Run workflow** on the current default branch instead of rerunning the old event. Reruns started from a workflow revision without this check still use the old workflow. No token is needed for offline commands.
+The workflow above runs daily at **08:37 UTC**, when `fixlog.json` or the workflow changes on the default branch, and on demand with **Run workflow** in GitHub Actions. To change the time, edit the `cron` line. A generated-only push cannot start another refresh.
+
+With `commit: true` the action checks that it runs on the newest commit of the default branch, syncs, checks the results, checks the branch again, and then commits only changed generated files. A no-change result means the checkout was current at that second look. If the branch moved in the meantime, nothing is published: use **Run workflow** on the current default branch instead of rerunning the old event. Without `commit: true` the action leaves the files in the workspace, and its `summary` output lists records added or removed. The workflow's own token is used for public API reads and for the push, so there is nothing to create or store. It can only write to the repository that the workflow is in, which is why the schedule lives in your journal and not in FixLog. Branch rules may require a separately approved way to publish.
+
+GitHub switches off scheduled workflows in a public repository after 60 days without activity. FixLog saves a check at least once a calendar month, which is normally enough, but GitHub does not promise to count a bot's commit. If the schedule stops, open **Actions → Refresh public fix history** and select **Enable workflow**. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result.
 
 ## Developing
 
@@ -231,4 +171,4 @@ python3 -B -m unittest discover -v
 python3 -B -m fixlog check
 ```
 
-The test suite uses synthetic public records and never needs credentials or a network connection. The checked-in example includes links to sources for Justin Guida's public entries; no test execution or fix counts are invented.
+The test suite uses synthetic public records and never needs credentials or a network connection. On GitHub, a second job also runs the action the way a journal does, against the real API. The checked-in example includes links to sources for Justin Guida's public entries; no test execution or fix counts are invented.
