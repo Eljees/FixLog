@@ -72,6 +72,50 @@
       "implementations": [],
       "issue": "jguida941/pysort-visualizer#1",
       "title": "Playback and benchmark timing were conflated"
+    },
+    {
+      "description": "Addresses the reported repair cases involving symbolic links. This is not a claim about hard-link detection or all platforms.",
+      "implementations": [
+        {
+          "ref": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+          "relation": "full"
+        }
+      ],
+      "issue": "jguida941/pysort-visualizer#11",
+      "regression_tests": [
+        {
+          "implementation": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+          "lines": [
+            684,
+            742
+          ],
+          "path": "tests/test_start_script.py",
+          "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
+        }
+      ],
+      "title": "Launcher repairs could change files outside the environment"
+    },
+    {
+      "description": "Addresses the reported dependency-readiness cases. This is not a claim that every damaged package record can be detected.",
+      "implementations": [
+        {
+          "ref": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+          "relation": "full"
+        }
+      ],
+      "issue": "jguida941/pysort-visualizer#12",
+      "regression_tests": [
+        {
+          "implementation": "jguida941/pysort-visualizer@efeb501eec603713e6ac2b896540d1034ade74f8",
+          "lines": [
+            491,
+            544
+          ],
+          "path": "tests/test_start_script.py",
+          "revision": "efeb501eec603713e6ac2b896540d1034ade74f8"
+        }
+      ],
+      "title": "Launcher could misread which dependencies were usable"
     }
   ],
   "exclude": [],

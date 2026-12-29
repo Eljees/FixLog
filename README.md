@@ -2,7 +2,7 @@
 
 # FixLog
 
-[@jguida941](https://github.com/jguida941) has **4 bug records with a linked change on the default branch** across 3 public projects.
+[@jguida941](https://github.com/jguida941) has **6 bug records with a linked change on the default branch** across 3 public projects.
 
 Last recorded check: 2026-12-29 (UTC).
 
@@ -16,14 +16,16 @@ Records with a linked default-branch change, grouped by their latest recorded da
 
 | Month | Records | Relative activity |
 | --- | ---: | --- |
-| 2026-12 | 3 | `████████████` |
-| 2026-11 | 1 | `████` |
+| 2026-12 | 5 | `████████████` |
+| 2026-11 | 1 | `███` |
 
 ## History
 
 | Date (UTC) | Project | Bug | Fix |
 | --- | --- | --- | --- |
 | 2026-12-28 | jguida941/pysort-visualizer | [Playback and benchmark timing were conflated](https://github.com/jguida941/pysort-visualizer/issues/1) | On default branch (GitHub-linked): [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Launcher repairs could change files outside the environment](https://github.com/jguida941/pysort-visualizer/issues/11) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) |
+| 2026-12-28 | jguida941/pysort-visualizer | [Launcher could misread which dependencies were usable](https://github.com/jguida941/pysort-visualizer/issues/12) | On default branch: [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | [A rejected run left the previous route on screen](https://github.com/jguida941/dijkstra-dashboard/issues/11) | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
 | 2026-12-16 | jguida941/dijkstra-dashboard | **[A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6)** | Merged: [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) |
 | 2026-11-30 | hypothesisworks/hypothesis | **[Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992)** | Merged: [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) |
@@ -38,6 +40,26 @@ Records with a linked default-branch change, grouped by their latest recorded da
 - Issue: [#1](https://github.com/jguida941/pysort-visualizer/issues/1)
 - [18a67faad](https://github.com/jguida941/pysort-visualizer/commit/18a67faad1be9214ea1857d6b103e46f3043cede): GitHub-recorded closure; commit authored by the profile account; on the default branch.
 - [GitHub closing event](https://api.github.com/repos/jguida941/pysort-visualizer/issues/events/40934629974); issue label: bug. This is a linked closure, not a test result.
+
+### Launcher repairs could change files outside the environment
+
+**On default branch** · 2026-12-28 UTC · Issue closed
+
+Addresses the reported repair cases involving symbolic links. This is not a claim about hard-link detection or all platforms.
+
+- Issue: [#11](https://github.com/jguida941/pysort-visualizer/issues/11)
+- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): full relationship; commit authored by the profile account; on the default branch.
+- Curated regression source: [tests/test\_start\_script.py](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L684-L742) (source only; not a test run).
+
+### Launcher could misread which dependencies were usable
+
+**On default branch** · 2026-12-28 UTC · Issue closed
+
+Addresses the reported dependency-readiness cases. This is not a claim that every damaged package record can be detected.
+
+- Issue: [#12](https://github.com/jguida941/pysort-visualizer/issues/12)
+- [efeb501ee](https://github.com/jguida941/pysort-visualizer/commit/efeb501eec603713e6ac2b896540d1034ade74f8): full relationship; commit authored by the profile account; on the default branch.
+- Curated regression source: [tests/test\_start\_script.py](https://github.com/jguida941/pysort-visualizer/blob/efeb501eec603713e6ac2b896540d1034ade74f8/tests/test_start_script.py#L491-L544) (source only; not a test run).
 
 ### A rejected run left the previous route on screen
 
