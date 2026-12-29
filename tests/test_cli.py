@@ -215,11 +215,14 @@ class Run(unittest.TestCase):
     def test_a_repository_that_github_does_not_call_public_is_refused_even_if_it_can_be_read(self):
         public = dict(self.api.repo)
         without_visibility = {name: value for name, value in public.items() if name != "visibility"}
-        for answer in ({"private": True, "visibility": "private"}, {"private": True, "visibility": "internal"},
-                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}, {}):
+        no_longer_public, unclear = f"{REPO} isn't public under this name any more", "visibility could not be confirmed"
+        for answer, expected in (({"private": True, "visibility": "private"}, no_longer_public),
+                                 ({"private": True, "visibility": "internal"}, no_longer_public),
+                                 ({"private": False, "visibility": "internal"}, unclear), ({"private": None}, unclear),
+                                 ({"visibility": None}, unclear), ({}, unclear)):
             with self.subTest(answer=answer):
                 self.api.repo = {**(public if answer else without_visibility), **answer}
-                self.assertIn("visibility could not be confirmed", self.cli("sync", rc=2))
+                self.assertIn(expected, self.cli("sync", rc=2))
                 self.assertFalse((self.root/"README.md").exists() or (self.root/"data").exists())
 
     def test_a_repository_that_left_public_view_is_named_with_the_way_out(self):

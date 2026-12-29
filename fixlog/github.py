@@ -93,15 +93,11 @@ class GitHub:
             raise Problem(f"Unable to read a complete GitHub response for {request_subject}.") from exc
 
 
-class PrivateRepository(Problem):
-    """GitHub says that the repository is private, though a token could read it."""
-
-
 def public_repo(api, r):
     """GitHub's own private and visibility fields decide, also when a token could read more."""
     data, _ = api.get("/repos/" + r)
     if isinstance(data, dict) and data.get("private") is True:
-        raise PrivateRepository("Public repository identity or visibility could not be confirmed.")
+        raise MissingArtifact(f"{r} is private.")
     need(isinstance(data, dict) and data.get("private") is False and data.get("visibility") == "public"
          and str(data.get("full_name")).lower() == r and type(data.get("id")) is int
          and data["id"] > 0 and type(data.get("fork")) is bool and isinstance(data.get("default_branch"), str)
@@ -355,7 +351,7 @@ def collect(api, config, previous=None):
     linked_repositories = {ref_parts(ref)[0] for ref in [*closing_mentions, *other_mentions, *previous.get("auto", {})]}
     for repository in sorted(linked_repositories - named_repositories):
         if is_tracked(repository, sources):
-            with contextlib.suppress(MissingArtifact, PrivateRepository):
+            with contextlib.suppress(MissingArtifact):
                 repository_facts = public_repo(api, repository)
                 if not repository_facts["fork"]:
                     metadata[repository] = repository_facts
