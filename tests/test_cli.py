@@ -348,6 +348,18 @@ class Run(unittest.TestCase):
         self.assertEqual(json.loads(self.outputs()[0])["checked"], "2026-01-03")
         self.assertIn(f"{REPO}#42", self.cli("review", "--all"))
 
+    def test_sync_records_a_first_default_pin_even_with_a_date_in_the_same_month(self):
+        self.sync_on("2026-01-01")
+        state = json.loads(self.outputs()[0])
+        del state["repos"][REPO]["default_tip"]
+        (self.root/"data/records.json").write_text(json.dumps(state))
+        self.cli("check", rc=2)
+        self.sync_on("2026-01-02")
+        saved = json.loads(self.outputs()[0])
+        self.assertEqual(saved["checked"], "2026-01-02")
+        self.assertEqual(saved["repos"][REPO]["default_tip"], self.api.tip)
+        self.cli("check")
+
     def test_legacy_snapshot_remains_offline_usable_and_first_sync_adds_the_date(self):
         self.sync_on("2026-01-01")
         state = json.loads(self.outputs()[0])
@@ -441,22 +453,37 @@ class Run(unittest.TestCase):
         self.cli("sync", rc=2)
         self.assertFalse((self.root/"README.md").exists())
 
-    def test_records_without_an_account_id_or_a_default_tip_are_refused(self):
+    def test_offline_old_snapshot_cannot_claim_current_tip(self):
         self.cli("sync")
         path = self.root/"data"/"records.json"
-        complete = json.loads(path.read_bytes())
-        for place, name in (((), "user_id"), (("items", REPO+"!9"), "author_id"), (("repos", REPO), "default_tip")):
-            with self.subTest(missing=name):
-                damaged = json.loads(json.dumps(complete))
-                holder = damaged
-                for key in place:
-                    holder = holder[key]
-                del holder[name]
-                path.write_text(json.dumps(damaged))
+        old = json.loads(path.read_bytes())
+        del old["repos"][REPO]["default_tip"]
+        path.write_text(json.dumps(old))
+        self.cli("build", rc=2)
+        self.cli("sync")
+        self.cli("check")
+
+    def test_facts_that_only_github_knows_are_restored_by_a_sync_and_by_no_other_command(self):
+        self.cli("sync")
+        path = self.root/"data"/"records.json"
+        complete = self.outputs()
+        for missing in ("user_id", "author_id", "default_tip"):
+            with self.subTest(missing=missing):
+                records = json.loads(complete[0])
+                if missing == "default_tip":
+                    del records["repos"][REPO]["default_tip"]
+                if missing == "user_id":
+                    del records["user_id"]
+                if missing != "default_tip":
+                    for facts in records["items"].values():
+                        del facts["author_id"]
+                path.write_text(json.dumps(records))
                 before = self.outputs()
-                for command in ("build", "check", "review", "sync"):
-                    self.cli(command, rc=2)
+                for command in ("build", "check", "review"):
+                    self.assertIn("run sync", self.cli(command, rc=2))
                     self.assertEqual(self.outputs(), before)
+                self.cli("sync")
+                self.assertEqual(self.outputs(), complete)
 
     def test_external_file_never_used_as_generated_data(self):
         self.cli("sync")

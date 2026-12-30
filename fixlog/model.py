@@ -313,12 +313,18 @@ ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meanin
 COMPARED_WITH_DEFAULT_BRANCH = ON_DEFAULT_BRANCH | {"merged-not-contained", "other"}
 
 
-def validate_snapshot(snapshot):
-    """Check saved or newly read records on their own; need_snapshot_for compares them with the settings."""
-    need_fields(snapshot, ("version", "user", "user_id", "repos", "items", "candidates"),
-                ("verified", "auto", "suggestions", "checked", "counted", "workflow"))
+def validate_snapshot(snapshot, *, before_sync=False):
+    """Check saved or newly read records on their own; need_snapshot_for compares them with the settings.
+
+    Only GitHub can tell the account ids and the tip of a default branch. A sync reads them again, so records that
+    lack them are good enough before one. For anything else they aren't.
+    """
+    need_fields(snapshot, ("version", "user", "repos", "items", "candidates"),
+                ("user_id", "verified", "auto", "suggestions", "checked", "counted", "workflow"))
     need("checked" not in snapshot or is_date(snapshot["checked"]), "Invalid recorded check date.")
-    need(type(snapshot["user_id"]) is int and snapshot["user_id"] > 0, "Invalid numeric account identity in the records.")
+    user_id = snapshot.get("user_id")
+    need(before_sync or user_id is not None, "Missing numeric account identity; run sync.")
+    need(user_id is None or type(user_id) is int and user_id > 0, "Invalid numeric account identity in the records.")
     need(type(snapshot["version"]) is int and snapshot["version"] == 1 and is_login(snapshot["user"]),
          "Unrecognized snapshot version or user.")
     repositories, items, candidates = snapshot["repos"], snapshot["items"], snapshot["candidates"]
@@ -332,7 +338,7 @@ def validate_snapshot(snapshot):
              "Invalid public repository facts.")
     need(isinstance(items, dict), "Invalid observations.")
     for ref, facts in items.items():
-        validate_facts(ref, facts, snapshot)
+        validate_facts(ref, facts, snapshot, before_sync)
     need(isinstance(candidates, list) and len(candidates) == len(set(candidates))
          and all(need_tracked_ref(ref, repositories) for ref in candidates), "Invalid discovery candidates.")
     if "counted" in snapshot:
@@ -354,22 +360,25 @@ def validate_snapshot(snapshot):
         suggested_links.add((issue, change))
 
 
-def validate_facts(ref, facts, snapshot):
+def validate_facts(ref, facts, snapshot, before_sync):
     """Check what the records say about one issue, pull request or commit."""
     need_tracked_ref(ref, snapshot["repos"])
     repository, kind, number_or_sha = ref_parts(ref)
-    need_fields(facts, ("own", "author_id", "state", "date"), ("sha",))
-    author_id = facts["author_id"]
-    need((author_id is None or type(author_id) is int and author_id > 0)
-         and facts["own"] is (author_id == snapshot["user_id"]),
-         "Recorded account attribution does not match the author's identity.")
+    need_fields(facts, ("own", "state", "date"), ("author_id", "sha"))
+    need(before_sync or "author_id" in facts, "Missing numeric account identity of an author; run sync.")
+    if "author_id" in facts:
+        author_id = facts["author_id"]
+        is_users_own = author_id is not None and author_id == snapshot.get("user_id")
+        need((author_id is None or type(author_id) is int and author_id > 0) and facts["own"] is is_users_own,
+             "Recorded account attribution does not match the author's identity.")
     known_states = ISSUE_STATES if kind == "#" else {
         state for state, meaning in CHANGE_STATES.items() if meaning.kind == kind}
-    need(facts["state"] in known_states and is_date(facts["date"]), "Invalid artifact facts.")
+    need(type(facts["own"]) is bool and facts["state"] in known_states and is_date(facts["date"]),
+         "Invalid artifact facts.")
     need("sha" not in facts or isinstance(facts["sha"], str) and SHA_PATTERN.fullmatch(facts["sha"]), "Invalid revision.")
     need(kind != "@" or facts.get("sha") == number_or_sha, "Commit identity mismatch.")
-    need(facts["state"] not in COMPARED_WITH_DEFAULT_BRANCH or "default_tip" in snapshot["repos"][repository],
-         "Missing default branch tip in the records.")
+    need(before_sync or facts["state"] not in COMPARED_WITH_DEFAULT_BRANCH
+         or "default_tip" in snapshot["repos"][repository], "Missing default branch comparison; run sync.")
     is_commit_or_merged = kind == "@" or facts["state"].startswith("merged-")
     need(("sha" in facts) == is_commit_or_merged, "Unexpected or missing implementation revision in saved record.")
 

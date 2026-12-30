@@ -316,7 +316,7 @@ def collect(api, config, previous=None):
     user = config["user"]
     previous = previous or {}
     user_id = user_id_of(api, user)
-    need(not previous or previous["user_id"] == user_id,
+    need(previous.get("user_id", user_id) == user_id,
          "Profile login now identifies a different account; previous history was not replaced.")
     sources = config["repositories"]
     excluded_refs = set(config["exclude"])
@@ -362,7 +362,8 @@ def collect(api, config, previous=None):
              "Repository identity changed; review before replacing history.")
         snapshot["repos"][repository] = {name: repository_facts[name] for name in ("id", "fork")}
     # Earlier discoveries are historical candidates, not claims of present integration.
-    found_refs.update(previous.get("candidates", []))
+    if previous.get("user_id") == user_id:  # Without a recorded account, nothing shows whose discoveries these are.
+        found_refs.update(previous.get("candidates", []))
     snapshot["candidates"] = sorted(ref for ref in found_refs - excluded_refs if ref_parts(ref)[0] in facts_by_repository)
     default_tips, artifacts_read = {}, {}
 

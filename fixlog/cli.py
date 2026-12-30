@@ -260,7 +260,7 @@ def sync(log, args):
 def refreshed_snapshot(log, changes_only):
     """What GitHub says now, or the saved records themselves if nothing in them has to change this month."""
     if log.records is not None:
-        validate_snapshot(log.records)
+        validate_snapshot(log.records, before_sync=True)
         need(log.records["user"] == log.config["user"], "Profile user changed; initialize a separate history.")
     snapshot = collect(GitHub(), log.config, log.records)
     snapshot["counted"] = sorted(entry_subject(entry) for entry in journal_entries(log.config, snapshot)

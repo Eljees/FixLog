@@ -264,6 +264,29 @@ class Closure(unittest.TestCase):
         self.assertNotIn("Added:", result)
         self.assertNotIn("starting list", self.cli("sync"))
 
+    def test_an_old_snapshot_without_account_ids_does_not_pass_on_its_candidates(self):
+        self.cli("sync")
+        records_path = self.root/"data"/"records.json"
+        records = json.loads(records_path.read_bytes())
+        del records["user_id"]
+        for facts in records["items"].values():
+            del facts["author_id"]
+        records["candidates"].append(REPO+"#77")
+        records_path.write_text(json.dumps(records))
+        self.cli("sync")
+        self.assertNotIn(REPO+"#77", self.cli("review", "--all"))
+
+    def test_a_restoring_sync_keeps_a_fix_that_a_new_search_no_longer_finds(self):
+        # Its text no longer names the issue, so only the saved credit leads the sync back to it.
+        self.cli("sync")
+        self.api.pulls[9]["body"] = "The closing words are gone."
+        records_path = self.root/"data"/"records.json"
+        records = json.loads(records_path.read_bytes())
+        del records["repos"][REPO]["default_tip"]
+        records_path.write_text(json.dumps(records))
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"!9")
+
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]
         self.cli("sync")
