@@ -89,10 +89,17 @@ def public_repository(api, repository):
     return answer
 
 
-def author_id(answer):
-    account = answer.get("user") if "user" in answer else answer.get("author")
-    if not account:
-        return None  # Unlinked authors cannot get account attribution.
+def author_id(answer, kind):
+    """The numeric account id of an artifact's author, or None if GitHub's answer says that no account is known.
+
+    GitHub says so with null and, for a commit, also with an empty object. Any other answer without an id says
+    nothing about the author, so it is an error: read as "no account", it would take a saved credit away.
+    """
+    field = "author" if kind == "@" else "user"
+    need(field in answer, "Missing artifact author field.")
+    account = answer[field]
+    if account is None or kind == "@" and account == {}:
+        return None
     need(isinstance(account, dict) and type(account.get("id")) is int and account["id"] > 0,
          "Missing the GitHub numeric author identity.")
     return account["id"]
@@ -169,7 +176,7 @@ def search(api, source, user, user_id, kind, since):
                  "Mismatched issue or pull request result.")
             sha_or_number = str(number)
         ref = repository + kind + sha_or_number
-        need(artifact_url == github_url(ref) and author_id(item) == user_id,
+        need(artifact_url == github_url(ref) and author_id(item, kind) == user_id,
              "Search returned a different artifact or author; retry.")
         commit = item.get("commit")
         text_by_ref[ref] = item.get("body") if not searches_commits else (
@@ -203,7 +210,7 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
         except MissingArtifact:
             continue  # Moved, deleted or made private since GitHub built its search index.
         message = commit["commit"].get("message")
-        if author_id(commit) == user_id and issue in issues_after_closing_words(repository, message):
+        if author_id(commit, "@") == user_id and issue in issues_after_closing_words(repository, message):
             issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
     return issues_and_commits
 
@@ -243,14 +250,13 @@ def read_artifact(api, ref, user_id, repository_facts, default_tips, optional=Fa
     if optional and kind == "#" and isinstance(answer, dict) and "pull_request" in answer:
         return None, None  # Issue and PR numbers share a namespace.
     need(isinstance(answer, dict) and str(answer.get("html_url")).lower() == github_url(ref), "Wrong or missing artifact.")
-    need(("author" if kind == "@" else "user") in answer, "Missing artifact author field.")
     if kind == "#":
         facts, details = issue_facts(answer, int(number_or_sha))
     elif kind == "!":
         facts, details = pull_request_facts(api, answer, repository, int(number_or_sha), repository_facts, default_tips)
     else:
         facts, details = commit_facts(api, answer, repository, number_or_sha, repository_facts, default_tips), {}
-    author = author_id(answer)
+    author = author_id(answer, kind)
     return {"own": author == user_id, "author_id": author, **facts}, details
 
 

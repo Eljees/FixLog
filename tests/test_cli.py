@@ -50,6 +50,7 @@ class API:
         self.tip = "b" * 40
         self.repo_end = None
         self.uid = 7
+        self.commit_author = {"login": "octo", "id": 7}
 
     def get(self, path):
         self.calls.append(path)
@@ -74,7 +75,7 @@ class API:
             elif k == "#":
                 items = [r for r in self.issues.values() if r["user"]["login"] == "octo"]
             else:
-                items = [{"sha": SHA, "author": {"login": "octo", "id": 7}, "repository": {"full_name": REPO},
+                items = [{"sha": SHA, "author": self.commit_author, "repository": {"full_name": REPO},
                           "html_url": BASE + "/commit/" + SHA}]
             return {"total_count": len(items), "incomplete_results": False, "items": deepcopy(items)}, False
         if path.startswith(base + "/issues/"):
@@ -87,7 +88,7 @@ class API:
         if path in (base + "/commits/main", base + "/commits/trunk"):
             return {"sha": self.tip}, False
         if path == base + "/commits/" + SHA:
-            return {"author": {"login": "octo", "id": 7}, "html_url": BASE + "/commit/" + SHA, "sha": SHA,
+            return {"author": deepcopy(self.commit_author), "html_url": BASE + "/commit/" + SHA, "sha": SHA,
                     "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}}}, False
         if path.startswith(base + "/compare/"):
             return deepcopy(self.compare), False
@@ -489,6 +490,48 @@ class Run(unittest.TestCase):
         self.api.pulls[9]["user"]["id"] = 7
         self.cli("sync")
         self.assertIn(b"**Merged**", self.outputs()[1])
+
+    def set_author(self, ref, author):
+        """Give an artifact another author in GitHub's answer about it. The searches find nothing."""
+        for kind in "!#@":
+            self.api.responses[kind, 1] = ({"items": [], "total_count": 0, "incomplete_results": False}, False)
+        if "@" in ref:
+            self.api.commit_author = author
+        else:
+            (self.api.pulls[9] if "!" in ref else self.api.issues[4])["user"] = author
+
+    def test_an_answer_that_names_no_account_takes_the_credit_away(self):
+        # GitHub documents null for all three, and an empty object for a commit alone.
+        for ref, no_account in ((REPO+"!9", None), (REPO+"@"+SHA, None), (REPO+"@"+SHA, {})):
+            with self.subTest(ref=ref, answer=no_account):
+                self.entry["implementations"] = [{"ref": ref, "relation": "full"}]
+                self.save()
+                self.set_author(ref, {"login": "octo", "id": 7})
+                self.cli("sync")
+                self.assertEqual(json.loads(self.outputs()[0])["counted"], [REPO+"#4"])
+                self.set_author(ref, no_account)
+                self.cli("sync")
+                saved = json.loads(self.outputs()[0])
+                self.assertEqual(saved["counted"], [])
+                self.assertIsNone(saved["items"][ref]["author_id"])
+
+    def test_a_malformed_author_stops_the_sync_and_keeps_the_saved_fix(self):
+        # None of these says that there is no account, so none of them may take a credit away.
+        malformed = (False, True, 0, 7, "", "octo", [], [7], {"login": "octo"}, {"id": None}, {"id": 0}, {"id": True},
+                     {"id": "7"})
+        for ref in (REPO+"!9", REPO+"@"+SHA, REPO+"#4"):
+            self.entry["implementations"] = [{"ref": ref if "#" not in ref else REPO+"!9", "relation": "full"}]
+            self.save()
+            self.set_author(ref, {"login": "octo", "id": 7})
+            self.cli("sync")
+            before = self.outputs()
+            self.assertEqual(json.loads(before[0])["counted"], [REPO+"#4"])
+            for author in malformed if "@" in ref else (*malformed, {}):
+                with self.subTest(ref=ref, author=author):
+                    self.set_author(ref, author)
+                    self.assertIn("author identity", self.cli("sync", rc=2))
+                    self.assertEqual(self.outputs(), before)
+            self.set_author(ref, {"login": "octo", "id": 7})
 
     def test_saved_author_claim_must_match_numeric_identity(self):
         self.api.pulls[9] = pr(9, "another-author")

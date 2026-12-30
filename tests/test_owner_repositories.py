@@ -111,6 +111,18 @@ class OwnerRepositories(unittest.TestCase):
         self.cli("sync")
         self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
 
+    def test_a_malformed_commit_author_stops_the_sync_and_keeps_the_saved_fix(self):
+        self.github.add_issue("octo/compass", 7, by="friend")
+        sha = self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.cli("sync")
+        before = self.outputs()
+        self.assertIn("octo/compass#7", self.credited_changes())
+        for author in (False, 0, "", [], {"login": "octo"}):
+            with self.subTest(author=author):
+                self.github.commits["octo/compass", sha]["author"] = author
+                self.assertIn("author identity", self.cli("sync", rc=2))
+                self.assertEqual(self.outputs(), before)
+
     def test_a_failed_read_stops_the_sync_instead_of_dropping_a_fix(self):
         self.cli("sync")
         before = self.outputs()
