@@ -35,7 +35,7 @@ You only need this to link a test, add a fix by hand or look through suggestions
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
 . "$HOME/.venvs/fixlog/bin/activate"
-python -m pip install 'git+https://github.com/jguida941/FixLog.git@d081da715abb46b9a08f9f53c54e6359b9de264a'
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@492280f954b1699e8c64fe8f523a7af086d6d940'
 ```
 
 Run the commands in a clone of your log, after the first run on GitHub. The records hold the settings that the run used, so `fixlog sync` and `fixlog check` on your computer use the same ones. After you change the workflow file, push it, let GitHub run it and pull the result; until then the commands stop and say so. `fixlog add` and `fixlog exclude` keep your own entries in `fixlog.json` and create it if needed.
@@ -54,7 +54,7 @@ jobs:
     concurrency: fixlog-public-history
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: jguida941/FixLog@d081da715abb46b9a08f9f53c54e6359b9de264a
+      - uses: jguida941/FixLog@492280f954b1699e8c64fe8f523a7af086d6d940
         with:
           commit: true
 ```
