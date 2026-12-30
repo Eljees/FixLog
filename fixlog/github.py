@@ -239,32 +239,45 @@ def read_artifact(api, ref, uid, repository_facts, tips, optional=False):
         return None, None  # Issue and PR numbers share a namespace.
     need(isinstance(answer, dict) and str(answer.get("html_url")).lower() == url(ref), "Wrong or missing artifact.")
     need(("author" if kind == "@" else "user") in answer, "Missing artifact author field.")
-    author = author_id(answer)
-    author_facts = {"own": author == uid, "author_id": author}
     if kind == "#":
-        state = answer.get("state")
-        need(answer.get("number") == int(number_or_sha) and "pull_request" not in answer and state in ("open", "closed"),
-             "Wrong issue identity or state.")
-        if state == "open" and answer.get("state_reason") == "reopened":
-            state = "reopened"
-        details = {"reason": answer.get("state_reason"), "closed_at": answer.get("closed_at"),
-                   "labels": {label["name"].casefold() for label in answer["labels"]}}
-        date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
-        return {**author_facts, "state": state, "date": date}, details
-    if kind == "@":
-        need(answer.get("sha") == number_or_sha, "Commit identity mismatch.")
-        included = on_default(api, repository, repository_facts, number_or_sha, tips)
-        return {**author_facts, "state": "default" if included else "other",
-                "date": utc_day(answer["commit"]["committer"]["date"]), "sha": number_or_sha}, {}
+        facts, details = issue_facts(answer, int(number_or_sha))
+    elif kind == "!":
+        facts, details = pull_request_facts(api, answer, repository, int(number_or_sha), repository_facts, tips)
+    else:
+        facts, details = commit_facts(api, answer, repository, number_or_sha, repository_facts, tips), {}
+    author = author_id(answer)
+    return {"own": author == uid, "author_id": author, **facts}, details
+
+
+def issue_facts(answer, number):
+    state = answer.get("state")
+    need(answer.get("number") == number and "pull_request" not in answer and state in ("open", "closed"),
+         "Wrong issue identity or state.")
+    if state == "open" and answer.get("state_reason") == "reopened":
+        state = "reopened"
+    date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
+    return {"state": state, "date": date}, {
+        "reason": answer.get("state_reason"), "closed_at": answer.get("closed_at"),
+        "labels": {label["name"].casefold() for label in answer["labels"]}}
+
+
+def commit_facts(api, answer, repository, sha, repository_facts, tips):
+    need(answer.get("sha") == sha, "Commit identity mismatch.")
+    included = on_default(api, repository, repository_facts, sha, tips)
+    return {"state": "default" if included else "other", "date": utc_day(answer["commit"]["committer"]["date"]),
+            "sha": sha}
+
+
+def pull_request_facts(api, answer, repository, number, repository_facts, tips):
     base = answer["base"]
-    need(answer.get("number") == int(number_or_sha) and base["repo"]["id"] == repository_facts["id"]
+    need(answer.get("number") == number and base["repo"]["id"] == repository_facts["id"]
          and base["repo"]["full_name"].lower() == repository and isinstance(base.get("ref"), str)
          and answer["state"] in ("open", "closed") and type(answer.get("merged")) is bool
          and answer["merged"] == bool(answer["merged_at"]), "Pull request integration facts are incomplete.")
     if not answer["merged"]:
-        still_open = answer["state"] == "open"
-        return {**author_facts, "state": "open" if still_open else "closed-unmerged",
-                "date": utc_day(answer["created_at"] if still_open else answer["closed_at"])}, {}
+        if answer["state"] == "open":
+            return {"state": "open", "date": utc_day(answer["created_at"])}, {}
+        return {"state": "closed-unmerged", "date": utc_day(answer["closed_at"])}, {}
     merge_sha = answer["merge_commit_sha"]
     need(answer["state"] == "closed" and isinstance(merge_sha, str) and SHA.fullmatch(merge_sha),
          "Merged PR lacks a valid revision.")
@@ -273,7 +286,7 @@ def read_artifact(api, ref, uid, repository_facts, tips, optional=False):
         included = on_default(api, repository, repository_facts, merge_sha, tips)
         state = "merged-default" if included else "merged-not-contained"
     merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
-    return ({**author_facts, "state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
+    return ({"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
             {"merged_at": merged_at, "branch": base["ref"], "body": body if isinstance(body, str) else ""})
 
 

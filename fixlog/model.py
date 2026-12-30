@@ -220,60 +220,63 @@ RETIRED_TEST_LINKS = ('An entry links its tests in the format of version 0.6.0. 
                       "fixlog.json, then link each test again with fixlog add ISSUE --test PATH.")
 
 
-def configuration(c):
-    keys(c, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels"))
-    labels = c.get("bug_labels", ["bug"])
+def configuration(config):
+    """Check the settings and entries, and return them."""
+    keys(config, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels"))
+    labels = config.get("bug_labels", ["bug"])
     need(isinstance(labels, list) and all(text_value(label, 80) for label in labels),
          "Bug labels must be a list of public issue label names.")
-    need(len(labels) == len(bug_labels(c)), "Duplicate bug labels.")
-    need(type(c["version"]) is int and c["version"] == 1, 'The configuration needs "version": 1.')
-    need(login(c["user"]), 'The "user" must be a GitHub login in lowercase, without the @.')
-    repos = c["repositories"]
-    need(isinstance(repos, list) and all(repo(r) or wildcard_owner(r) for r in repos) and len(set(repos)) == len(repos),
+    need(len(labels) == len(bug_labels(config)), "Duplicate bug labels.")
+    need(type(config["version"]) is int and config["version"] == 1, 'The configuration needs "version": 1.')
+    need(login(config["user"]), 'The "user" must be a GitHub login in lowercase, without the @.')
+    sources = config["repositories"]
+    need(isinstance(sources, list) and all(repo(source) or wildcard_owner(source) for source in sources)
+         and len(set(sources)) == len(sources),
          "Repositories must be unique, lowercase owner/name strings, or owner/* for all public ones of an owner.")
-    if "since" in c:
-        need(day(c["since"]), 'The "since" date must look like 2026-01-31.')
-    excludes = c["exclude"]
-    need(isinstance(excludes, list) and all(scoped(x, repos) for x in excludes)
-         and len(set(excludes)) == len(excludes), "Invalid exclusions.")
-    entries = c["entries"]
-    need(isinstance(entries, list), "Entries must be an array.")
-    seen = set()
-    for entry in entries:
-        need(not isinstance(entry, dict) or "verification" not in entry, RETIRED_ATTESTATIONS)
-        need(not isinstance(entry, dict) or "regression_tests" not in entry, RETIRED_TEST_LINKS)
-        keys(entry, ("title", "implementations"),
-             ("issue", "change", "description", "category", "featured", "tests", "test_source"))
-        need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
-        key = scoped(subject(entry), repos, "#" if "issue" in entry else "!@")
-        need(key not in seen, "Duplicate defect.")
-        seen.add(key)
-        need(text_value(entry["title"]), "Invalid title.")
-        for f, limit in (("description", 1200), ("category", 80)):
-            if f in entry:
-                need(text_value(entry[f], limit), "Invalid editorial text.")
-        need(type(entry.get("featured", False)) is bool, "Featured must be boolean.")
-        impls = entry["implementations"]
-        need(isinstance(impls, list), "Implementations must be an array.")
-        used = set()
-        for link in impls:
-            keys(link, ("ref", "relation"), ("reverted_by",))
-            ident = scoped(link["ref"], repos, "!@")
-            need(ident not in used and link["relation"] in ("full", "partial", "reference"),
-                 "Duplicate or invalid implementation relationship.")
-            need(ident not in excludes or key in excludes, "This change is linked by a visible record; first remove the link or exclude that record.")
-            used.add(ident)
-            if "reverted_by" in link:
-                rk = scoped(link["reverted_by"], repos, "!@")
-                need(rk not in excludes or key in excludes, "This reversal is linked by a visible record; first remove the link or exclude that record.")
-                need(rk != ident and ref_parts(rk)[0] == ref_parts(ident)[0],
-                     "A revert must be a distinct change in the implementation repository.")
-        if "change" in entry:
-            need(key in used, "An issue-less entry must link its own implementation.")
-        if "tests" in entry or "test_source" in entry:
-            validate_test_links(entry)
-            scoped(entry["test_source"]["change"], repos, "!@")
-    return c
+    need("since" not in config or day(config["since"]), 'The "since" date must look like 2026-01-31.')
+    excluded_refs = config["exclude"]
+    need(isinstance(excluded_refs, list) and all(scoped(ref, sources) for ref in excluded_refs)
+         and len(set(excluded_refs)) == len(excluded_refs), "Invalid exclusions.")
+    need(isinstance(config["entries"], list), "Entries must be an array.")
+    for entry in config["entries"]:
+        validate_entry(entry, sources, excluded_refs)
+    need(len({subject(entry) for entry in config["entries"]}) == len(config["entries"]), "Duplicate defect.")
+    return config
+
+
+def validate_entry(entry, sources, excluded_refs):
+    """Check one entry: the issue or change it is about, its texts, and the changes and tests it links."""
+    need(not isinstance(entry, dict) or "verification" not in entry, RETIRED_ATTESTATIONS)
+    need(not isinstance(entry, dict) or "regression_tests" not in entry, RETIRED_TEST_LINKS)
+    keys(entry, ("title", "implementations"),
+         ("issue", "change", "description", "category", "featured", "tests", "test_source"))
+    need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
+    issue_or_change = scoped(subject(entry), sources, "#" if "issue" in entry else "!@")
+    need(text_value(entry["title"]), "Invalid title.")
+    need(text_value(entry.get("description", "-"), 1200) and text_value(entry.get("category", "-"), 80),
+         "Invalid editorial text.")
+    need(type(entry.get("featured", False)) is bool, "Featured must be boolean.")
+    need(isinstance(entry["implementations"], list), "Implementations must be an array.")
+    is_visible = issue_or_change not in excluded_refs
+    linked_changes = set()
+    for link in entry["implementations"]:
+        keys(link, ("ref", "relation"), ("reverted_by",))
+        change = scoped(link["ref"], sources, "!@")
+        need(change not in linked_changes and link["relation"] in ("full", "partial", "reference"),
+             "Duplicate or invalid implementation relationship.")
+        need(not is_visible or change not in excluded_refs,
+             "This change is linked by a visible record; first remove the link or exclude that record.")
+        linked_changes.add(change)
+        if "reverted_by" in link:
+            revert = scoped(link["reverted_by"], sources, "!@")
+            need(not is_visible or revert not in excluded_refs,
+                 "This reversal is linked by a visible record; first remove the link or exclude that record.")
+            need(revert != change and ref_parts(revert)[0] == ref_parts(change)[0],
+                 "A revert must be a distinct change in the implementation repository.")
+    need("issue" in entry or issue_or_change in linked_changes, "An issue-less entry must link its own implementation.")
+    if "tests" in entry or "test_source" in entry:
+        validate_test_links(entry)
+        scoped(entry["test_source"]["change"], sources, "!@")
 
 
 class ChangeState(NamedTuple):
@@ -302,73 +305,83 @@ ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meanin
 COMPARED_WITH_DEFAULT_BRANCH = ON_DEFAULT_BRANCH | {"merged-not-contained", "other"}
 
 
-def validate_snapshot(s):
+def validate_snapshot(snapshot):
     """Check saved or newly read records on their own; need_snapshot_for compares them with the settings."""
-    keys(s, ("version", "user", "user_id", "repos", "items", "candidates"),
+    keys(snapshot, ("version", "user", "user_id", "repos", "items", "candidates"),
          ("verified", "auto", "suggestions", "checked", "counted", "workflow"))
-    need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
-    need(type(s["user_id"]) is int and s["user_id"] > 0, "Invalid numeric account identity in the records.")
-    need(type(s["version"]) is int and s["version"] == 1 and login(s["user"]), "Unrecognized snapshot version or user.")
-    need(isinstance(s["repos"], dict) and all(repo(r) for r in s["repos"]), "Invalid public repository facts.")
-    for meta in s["repos"].values():
-        keys(meta, ("id", "fork"), ("default_tip",))
-        if "default_tip" in meta:
-            need(isinstance(meta["default_tip"], str) and SHA.fullmatch(meta["default_tip"]), "Invalid default branch tip.")
-        need(type(meta["id"]) is int and meta["id"] > 0 and type(meta["fork"]) is bool,
+    need("checked" not in snapshot or day(snapshot["checked"]), "Invalid recorded check date.")
+    need(type(snapshot["user_id"]) is int and snapshot["user_id"] > 0, "Invalid numeric account identity in the records.")
+    need(type(snapshot["version"]) is int and snapshot["version"] == 1 and login(snapshot["user"]),
+         "Unrecognized snapshot version or user.")
+    repositories, items, candidates = snapshot["repos"], snapshot["items"], snapshot["candidates"]
+    need(isinstance(repositories, dict) and all(repo(name) for name in repositories), "Invalid public repository facts.")
+    for repository_facts in repositories.values():
+        keys(repository_facts, ("id", "fork"), ("default_tip",))
+        need("default_tip" not in repository_facts or isinstance(repository_facts["default_tip"], str)
+             and SHA.fullmatch(repository_facts["default_tip"]), "Invalid default branch tip.")
+        need(type(repository_facts["id"]) is int and repository_facts["id"] > 0 and type(repository_facts["fork"]) is bool,
              "Invalid public repository facts.")
-    need(isinstance(s["items"], dict), "Invalid observations.")
-    for key, row in s["items"].items():
-        scoped(key, s["repos"])
-        _, kind, ident = ref_parts(key)
-        keys(row, ("own", "author_id", "state", "date"), ("sha",))
-        aid = row["author_id"]
-        need((aid is None or type(aid) is int and aid > 0) and row["own"] is (aid == s["user_id"]),
-             "Recorded account attribution does not match the author's identity.")
-        known_states = ISSUE_STATES if kind == "#" else {
-            state for state, meaning in CHANGE_STATES.items() if meaning.kind == kind}
-        need(row["state"] in known_states and day(row["date"]), "Invalid artifact facts.")
-        need("sha" not in row or isinstance(row["sha"], str) and SHA.fullmatch(row["sha"]), "Invalid revision.")
-        need(kind != "@" or row.get("sha") == ident, "Commit identity mismatch.")
-        if row["state"] in COMPARED_WITH_DEFAULT_BRANCH:
-            need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch tip in the records.")
-        revision_expected = kind == "@" or (kind == "!" and row["state"].startswith("merged-"))
-        need(("sha" in row) == revision_expected, "Unexpected or missing implementation revision in saved record.")
-    need(isinstance(s["candidates"], list) and len(s["candidates"]) == len(set(s["candidates"]))
-         and all(scoped(k, s["repos"]) for k in s["candidates"]), "Invalid discovery candidates.")
-    if "counted" in s:
-        counted = s["counted"]
-        need(isinstance(counted, list) and all(isinstance(k, str) and k in s["items"] for k in counted)
+    need(isinstance(items, dict), "Invalid observations.")
+    for ref, facts in items.items():
+        validate_facts(ref, facts, snapshot)
+    need(isinstance(candidates, list) and len(candidates) == len(set(candidates))
+         and all(scoped(ref, repositories) for ref in candidates), "Invalid discovery candidates.")
+    if "counted" in snapshot:
+        counted = snapshot["counted"]
+        need(isinstance(counted, list) and all(isinstance(ref, str) and ref in items for ref in counted)
              and counted == sorted(set(counted)), "Invalid saved list of counted records.")
-    need("verified" not in s or s["verified"] == {}, RETIRED_ATTESTATIONS)
-    auto = s.get("auto", {})
-    suggestions = s.get("suggestions", [])
-    need(isinstance(auto, dict) and isinstance(suggestions, list), "Malformed discovery records.")
-    for issue, evidence in auto.items():
-        repository, _, _ = ref_parts(scoped(issue, s["repos"], "#"))
-        reported = isinstance(evidence, dict) and "comment_id" in evidence
-        keys(evidence, ("ref", "revision", "event_id", "comment_id" if reported else "bug_label"))
-        change = scoped(evidence["ref"], s["repos"], "!" if reported else "!@")
-        row, issue_row = s["items"].get(change, {}), s["items"].get(issue, {})
-        need(ref_parts(change)[0] == repository and not s["repos"][repository]["fork"]
-             and row.get("own") is True and row.get("state") in ON_DEFAULT_BRANCH
-             and issue_row.get("state") == "closed"
-             and isinstance(evidence["revision"], str) and row.get("sha") == evidence["revision"]
-             and type(evidence["event_id"]) is int and evidence["event_id"] > 0, "Invalid recorded closure binding.")
-        if reported:
-            need(type(evidence["comment_id"]) is int and evidence["comment_id"] > 0,
-                 "Invalid recorded maintainer link.")
-        else:
-            need(text_value(evidence["bug_label"], 80)
-                 and evidence["bug_label"] == evidence["bug_label"].casefold(), "Invalid recorded bug label.")
-    seen = set()
-    for row in suggestions:
-        keys(row, ("issue", "ref"))
-        r, _, _ = ref_parts(scoped(row["issue"], s["repos"], "#"))
-        ref = scoped(row["ref"], s["repos"], "!@")
-        need(ref_parts(ref)[0] == r, "Invalid review link suggestion.")
-        pair = (row["issue"], ref)
-        need(pair not in seen, "Duplicate review link suggestion.")
-        seen.add(pair)
+    need("verified" not in snapshot or snapshot["verified"] == {}, RETIRED_ATTESTATIONS)
+    credits, suggestions = snapshot.get("auto", {}), snapshot.get("suggestions", [])
+    need(isinstance(credits, dict) and isinstance(suggestions, list), "Malformed discovery records.")
+    for issue, credit in credits.items():
+        validate_credit(issue, credit, snapshot)
+    suggested_links = set()
+    for suggestion in suggestions:
+        keys(suggestion, ("issue", "ref"))
+        issue, change = scoped(suggestion["issue"], repositories, "#"), scoped(suggestion["ref"], repositories, "!@")
+        need(ref_parts(change)[0] == ref_parts(issue)[0], "Invalid review link suggestion.")
+        need((issue, change) not in suggested_links, "Duplicate review link suggestion.")
+        suggested_links.add((issue, change))
+
+
+def validate_facts(ref, facts, snapshot):
+    """Check what the records say about one issue, pull request or commit."""
+    scoped(ref, snapshot["repos"])
+    repository, kind, number_or_sha = ref_parts(ref)
+    keys(facts, ("own", "author_id", "state", "date"), ("sha",))
+    author_id = facts["author_id"]
+    need((author_id is None or type(author_id) is int and author_id > 0)
+         and facts["own"] is (author_id == snapshot["user_id"]),
+         "Recorded account attribution does not match the author's identity.")
+    known_states = ISSUE_STATES if kind == "#" else {
+        state for state, meaning in CHANGE_STATES.items() if meaning.kind == kind}
+    need(facts["state"] in known_states and day(facts["date"]), "Invalid artifact facts.")
+    need("sha" not in facts or isinstance(facts["sha"], str) and SHA.fullmatch(facts["sha"]), "Invalid revision.")
+    need(kind != "@" or facts.get("sha") == number_or_sha, "Commit identity mismatch.")
+    need(facts["state"] not in COMPARED_WITH_DEFAULT_BRANCH or "default_tip" in snapshot["repos"][repository],
+         "Missing default branch tip in the records.")
+    is_commit_or_merged = kind == "@" or facts["state"].startswith("merged-")
+    need(("sha" in facts) == is_commit_or_merged, "Unexpected or missing implementation revision in saved record.")
+
+
+def validate_credit(issue, credit, snapshot):
+    """Check that the records themselves support a credit that FixLog gave without the user."""
+    repositories, items = snapshot["repos"], snapshot["items"]
+    repository, _, _ = ref_parts(scoped(issue, repositories, "#"))
+    comes_from_comment = isinstance(credit, dict) and "comment_id" in credit
+    keys(credit, ("ref", "revision", "event_id", "comment_id" if comes_from_comment else "bug_label"))
+    change = scoped(credit["ref"], repositories, "!" if comes_from_comment else "!@")
+    change_facts, issue_facts = items.get(change, {}), items.get(issue, {})
+    need(ref_parts(change)[0] == repository and not repositories[repository]["fork"]
+         and change_facts.get("own") is True and change_facts.get("state") in ON_DEFAULT_BRANCH
+         and issue_facts.get("state") == "closed"
+         and isinstance(credit["revision"], str) and change_facts.get("sha") == credit["revision"]
+         and type(credit["event_id"]) is int and credit["event_id"] > 0, "Invalid recorded closure binding.")
+    if comes_from_comment:
+        need(type(credit["comment_id"]) is int and credit["comment_id"] > 0, "Invalid recorded maintainer link.")
+    else:
+        need(text_value(credit["bug_label"], 80) and credit["bug_label"] == credit["bug_label"].casefold(),
+             "Invalid recorded bug label.")
 
 
 def need_snapshot_for(config, snapshot):
