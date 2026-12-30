@@ -1,4 +1,4 @@
-"""Reads GitHub's REST API, and keeps only checked facts about public repositories."""
+"""Reads GitHub's API, and keeps only checked facts about public repositories."""
 
 from collections import defaultdict
 import contextlib
@@ -103,40 +103,39 @@ class GitHub:
             print(f"{reason} Trying again in {seconds} seconds.", file=sys.stderr, flush=True)
             time.sleep(seconds)
 
-    def get(self, path):
-        need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
-        request_description = description_of_request(path)
+    def has_token(self):
+        return bool(os.getenv("FIXLOG_GITHUB_TOKEN"))
+
+    def request_json(self, path, request_description, question=None):
+        """GitHub's answer and its headers. A question is sent along as JSON."""
         headers = {
             "User-Agent": "FixLog/0.1",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        token = os.getenv("FIXLOG_GITHUB_TOKEN")
-        if token:
-            headers["Authorization"] = "Bearer " + token
+        if self.has_token():
+            headers["Authorization"] = "Bearer " + os.environ["FIXLOG_GITHUB_TOKEN"]
+        body = None
+        if question is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(question).encode()
         try:
-            request = urllib.request.Request("https://api.github.com" + path, headers=headers)
+            request = urllib.request.Request(
+                "https://api.github.com" + path, data=body, headers=headers
+            )
             with self.open_with_waits(request, request_description) as response:
                 data = response.read(16 * 1024 * 1024 + 1)
                 need(
                     len(data) <= 16 * 1024 * 1024,
                     f"GitHub response too large for {request_description}; nothing was published.",
                 )
-                has_next_page = any(
-                    re.search(r';\s*rel="next"(?:;|$)', part.strip())
-                    for part in response.headers.get("Link", "").split(",")
-                )
-                return json.loads(data), has_next_page
+                return json.loads(data), response.headers
         except urllib.error.HTTPError as error:
             status_message = f"GitHub returned HTTP {error.code} for {request_description}"
             if error.code in (301, 404, 410) or error.code == 422 and "/commits/" in path:
                 raise NotPublicOnGitHub(status_message + ".") from None
             if is_limit_used_up(error):
-                raise Problem(
-                    f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
-                    "Try again later"
-                    + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")
-                ) from None
+                raise self.request_limit_problem(request_description) from None
             raise Problem(
                 status_message + "; check public access, rate limit or configuration."
             ) from None
@@ -144,6 +143,44 @@ class GitHub:
             raise Problem(
                 f"Unable to read a complete GitHub response for {request_description}."
             ) from error
+
+    def request_limit_problem(self, request_description):
+        advice = "." if self.has_token() else ", or set FIXLOG_GITHUB_TOKEN for a higher limit."
+        return Problem(
+            f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
+            f"Try again later{advice} If every sync stops here, set a later 'since'."
+        )
+
+    def get(self, path):
+        need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
+        answer, headers = self.request_json(path, description_of_request(path))
+        has_next_page = any(
+            re.search(r';\s*rel="next"(?:;|$)', part.strip())
+            for part in headers.get("Link", "").split(",")
+        )
+        return answer, has_next_page
+
+    def graphql(self, query, variables, request_description):
+        """The data that answers a GraphQL query. GitHub answers one only with a token."""
+        answer, headers = self.request_json(
+            "/graphql", request_description, {"query": query, "variables": variables}
+        )
+        need(
+            isinstance(answer, dict),
+            f"Unable to read a complete GitHub response for {request_description}.",
+        )
+        if answer.get("errors"):  # GitHub reports these with HTTP 200, also beside incomplete data.
+            if headers.get("X-RateLimit-Remaining") == "0":
+                raise self.request_limit_problem(request_description)
+            raise Problem(
+                f"GitHub returned an error for {request_description}; "
+                "check public access, rate limit or configuration."
+            )
+        need(
+            isinstance(answer.get("data"), dict),
+            f"Unable to read a complete GitHub response for {request_description}.",
+        )
+        return answer["data"]
 
 
 def public_repository(api, repository):
@@ -472,12 +509,20 @@ def pull_request_facts(api, answer, repository, number, repository_facts, defaul
         and SHA_PATTERN.fullmatch(merge_sha),
         "Merged PR lacks a valid revision.",
     )
-    state = "merged-other"
-    if base["ref"] == repository_facts["default_branch"]:
+    went_into_default_branch = base["ref"] == repository_facts["default_branch"]
+    try:
         on_default_branch = is_on_default_branch(
             api, repository, repository_facts, merge_sha, default_tips
         )
-        state = "merged-default" if on_default_branch else "merged-not-contained"
+    except NotPublicOnGitHub:
+        # GitHub finds no comparison if two branches share no commit, such as a separate branch for a website.
+        if went_into_default_branch or repository not in default_tips:
+            raise
+        on_default_branch = False
+    if on_default_branch:
+        state = "merged-default"
+    else:
+        state = "merged-not-contained" if went_into_default_branch else "merged-other"
     merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
     return (
         {"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},

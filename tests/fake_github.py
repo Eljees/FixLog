@@ -1,4 +1,4 @@
-"""A small GitHub in memory. It answers the REST paths FixLog reads and applies the terms of a search."""
+"""A small GitHub in memory. It answers what FixLog reads and applies the terms of a search."""
 
 import hashlib
 import json
@@ -16,7 +16,9 @@ class FakeGitHub:
 
     def __init__(self):
         self.accounts, self.repositories, self.issues, self.pulls, self.commits = {}, {}, {}, {}, {}
-        self.requested_paths = []
+        self.commits_off_main, self.closing_records = {}, {}
+        self.requested_paths, self.requested_closings = [], []
+        self.token = "token"
         self.last_id = 100
         self.token_reads_private = False
 
@@ -58,8 +60,10 @@ class FakeGitHub:
             "timeline": [],
         }
 
-    def add_commit(self, repository, by, message, *, at="2026-01-10T12:00:00Z", committer=None):
-        """Push a commit to the default branch. As on GitHub, "Fixes #4" in its message closes issue 4.
+    def add_commit(
+        self, repository, by, message, *, at="2026-01-10T12:00:00Z", committer=None, branch="main"
+    ):
+        """Push a commit. As on GitHub, "Fixes #4" in its message closes issue 4 once the default branch has it.
         by is None for an author whose email belongs to no account."""
         sha = hashlib.sha1(
             f"{repository} {by} {message} {at} {len(self.commits)}".encode()
@@ -72,15 +76,46 @@ class FakeGitHub:
             "commit": {"message": message, "author": {"date": at}, "committer": {"date": at}},
             "repository": {"full_name": repository},
         }
-        for number in re.findall(r"\bFixes #(\d+)", message):
-            self.close_issue(repository, int(number), by=committer or by, at=at, commit_sha=sha)
+        if branch == "main":
+            self.close_named_issues(repository, message, by=committer or by, at=at, commit_sha=sha)
+        else:
+            self.commits_off_main[repository, sha] = branch
         return sha
 
-    def merge_pull(self, repository, number, *, by, body, at="2026-01-10T12:00:00Z"):
-        """Merge a pull request with a commit that names the same issues."""
+    def close_named_issues(self, repository, text, *, by, at, **closer):
+        for number in re.findall(r"\bFixes #(\d+)", text):
+            if self.issues[repository, int(number)]["state"] == "open":
+                self.close_issue(repository, int(number), by=by, at=at, **closer)
+
+    def merge_pull(
+        self,
+        repository,
+        number,
+        *,
+        by,
+        body,
+        at="2026-01-10T12:00:00Z",
+        message=None,
+        base="main",
+        head=None,
+    ):
+        """Merge a pull request into base, with a commit that has the same text unless message is another one.
+        With head, it brings the commits of that branch along. Into main, it closes the issues that its text names.
+        """
+        url = f"https://github.com/{repository}/pull/{number}"
+        for (name, sha), branch in list(self.commits_off_main.items()):
+            if (name, branch) == (repository, head):
+                del self.commits_off_main[name, sha]
+                commit = self.commits[name, sha]["commit"]
+                self.close_named_issues(repository, commit["message"], by=by, at=at, commit_sha=sha)
+        merge_sha = self.add_commit(
+            repository, by, body if message is None else message, at=at, branch=base
+        )
+        if base == "main":
+            self.close_named_issues(repository, body, by=by, at=at, pull_url=url)
         self.pulls[repository, number] = {
             "number": number,
-            "html_url": f"https://github.com/{repository}/pull/{number}",
+            "html_url": url,
             "user": self.accounts[by],
             "state": "closed",
             "merged": True,
@@ -88,19 +123,31 @@ class FakeGitHub:
             "closed_at": at,
             "created_at": at,
             "updated_at": at,
-            "merge_commit_sha": self.add_commit(repository, by, body, at=at),
+            "merge_commit_sha": merge_sha,
             "body": body,
             "pull_request": {},
-            "base": {"ref": "main", "repo": self.repositories[repository]},
+            "base": {"ref": base, "repo": self.repositories[repository]},
         }
 
-    def close_issue(self, repository, number, *, by, at, commit_sha=None):
+    def close_issue(self, repository, number, *, by, at, commit_sha=None, pull_url=None):
+        """Close an issue. The timeline names only a commit, the GraphQL record of the closing also a pull request."""
         issue = self.issues[repository, number]
         issue.update(state="closed", state_reason="completed", closed_at=at)
+        event_id = self.new_id()
+        closer = None
+        if commit_sha:
+            closer = {"__typename": "Commit"}
+        elif pull_url:
+            closer = {"__typename": "PullRequest", "url": pull_url}
+        self.closing_records[f"CE_{event_id}"] = {
+            "closable": {"url": issue["html_url"]},
+            "closer": closer,
+        }
         issue["timeline"].append(
             {
                 "event": "closed",
-                "id": self.new_id(),
+                "id": event_id,
+                "node_id": f"CE_{event_id}",
                 "created_at": at,
                 "actor": self.accounts[by],
                 "commit_id": commit_sha,
@@ -109,7 +156,27 @@ class FakeGitHub:
             }
         )
 
+    def reopen_issue(self, repository, number, *, by, at):
+        issue = self.issues[repository, number]
+        issue.update(state="open", state_reason="reopened", closed_at=None)
+        issue["timeline"].append(
+            {
+                "event": "reopened",
+                "id": self.new_id(),
+                "created_at": at,
+                "actor": self.accounts[by],
+            }
+        )
+
     # What FixLog reads.
+
+    def has_token(self):
+        return bool(self.token)
+
+    def graphql(self, query, variables, request_description):
+        assert self.token, "GitHub answers no GraphQL request without a token."
+        self.requested_closings.append(request_description)
+        return {"node": json.loads(json.dumps(self.closing_records[variables["closing"]]))}
 
     def get(self, path):
         self.requested_paths.append(path)
@@ -138,7 +205,11 @@ class FakeGitHub:
             return repository
         artifact_type, ident = below_repository[:2]
         if artifact_type == "commits":
-            newest_sha = [sha for name, sha in self.commits if name == repository_name][-1]
+            newest_sha = [
+                sha
+                for name, sha in self.commits
+                if name == repository_name and (name, sha) not in self.commits_off_main
+            ][-1]
             if ident != "main" and (repository_name, ident) not in self.commits:
                 raise NotPublicOnGitHub(
                     f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}."
@@ -146,10 +217,11 @@ class FakeGitHub:
             return self.commits[repository_name, newest_sha if ident == "main" else ident]
         if artifact_type == "compare":
             sha = ident.split("...")[0]
+            on_main = (repository_name, sha) not in self.commits_off_main
             return {
-                "status": "ahead",
+                "status": "ahead" if on_main else "diverged",
                 "base_commit": {"sha": sha},
-                "merge_base_commit": {"sha": sha},
+                "merge_base_commit": {"sha": sha if on_main else "f" * 40},
             }
         artifacts = {"issues": self.issues, "pulls": self.pulls}[artifact_type]
         if (repository_name, int(ident)) not in artifacts:

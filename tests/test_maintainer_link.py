@@ -114,6 +114,14 @@ class MaintainerLinks(unittest.TestCase):
         )
         self.assertIn(b"[The needle points south]", self.outputs()[1])
 
+    def test_the_comment_counts_without_a_token_also_for_a_bug_that_the_pull_request_fixes(self):
+        self.api.issues[4]["labels"] = [{"name": "bug"}]
+        self.api.pulls[9]["body"] = "Fixes #4"
+        self.assertFalse(self.api.has_token())
+        for _ in ("first sync", "next sync"):
+            self.assertNotIn("FIXLOG_GITHUB_TOKEN", self.cli("sync"))
+            self.assert_report(json.loads(self.outputs()[0]))
+
     def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
         # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
         # GitHub's API description allows a label to be its name alone.

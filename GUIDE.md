@@ -293,12 +293,12 @@ Your log updates [once a day](#when-your-log-updates). To update it now, select 
 
 1. Is the issue closed **as completed**, and not as "not planned"?
 2. Does the issue have the label `bug`, or one from your [`bug_labels`](#change-a-setting) setting?
-3. Does the description of your pull request, or the message of your commit, say `Fixes #42` with the issue's number? The title of a pull request or a link in GitHub's sidebar isn't enough.
+3. Does the description of your pull request, or the message of your commit, say `Fixes #42` with the issue's number? The title of a pull request or a link in GitHub's sidebar isn't enough. You can add the words after the merge too.
 4. Did your GitHub account open the pull request, or write the commit?
-5. Is your change on the project's default branch? A change that is only in a fork doesn't count.
+5. Is your change on the project's default branch? A change that is only in a fork or in another branch doesn't count.
 6. Do your settings cover it? Look at [`repositories`](#change-a-setting), [`since`](HOW-IT-WORKS.md#what-since-leaves-out), [`months`](#more-about-months) and the [`exclude`](#hide-an-entry) list.
 
-If all of this is true, GitHub probably doesn't say which change closed the issue. FixLog doesn't guess then, so [add the fix yourself](#add-a-fix). The exact rules are under [What gets added automatically?](HOW-IT-WORKS.md#what-gets-added-automatically)
+If all of this is true, someone probably closed the issue by hand. GitHub then doesn't say which change fixed it, and FixLog doesn't guess, so [add the fix yourself](#add-a-fix). The exact rules are under [What gets added automatically?](HOW-IT-WORKS.md#what-gets-added-automatically)
 
 ## When a run fails
 
@@ -312,8 +312,8 @@ If all of this is true, GitHub probably doesn't say which change closed the issu
 | `This workflow may not write to the repository` | Give the workflow file `permissions:` with `contents: write`, as in the [README](README.md#start-your-own-log). In a job of your own, `actions/checkout` also has to keep its credentials, so don't set `persist-credentials: false` there. |
 | `in the "repositories" setting` | An entry or an `exclude` line in your `fixlog.json` names a project that your settings don't cover. Add the project to [`repositories`](#change-a-setting), or take that line out. |
 | `Stale refresh` or `moved during synchronization` | Something was pushed to your log or to one of your projects during the run. Select **Run workflow** on the default branch to start a new run. Don't rerun the old one. |
-| `Search incomplete or at the API result cap` or `Too many candidate issue links` | Run it once more. If the message stays, there is too much to look through at once: set [`since`](#change-a-setting), or move it to a later day. FixLog then doesn't look for older fixes. |
-| `request limit is used up` or `GitHub returned HTTP 503` | Try again later. On your computer, a [token](HOW-IT-WORKS.md#what-a-sync-checks) gives you a higher limit. |
+| `Search incomplete or at the API result cap` | Run it once more. If the message stays, there is too much to look through at once: set [`since`](#change-a-setting), or move it to a later day. FixLog then doesn't look for older fixes. |
+| `request limit is used up` or `GitHub returned HTTP 503` | Try again later. On your computer, a [token](HOW-IT-WORKS.md#what-a-sync-checks) gives you a higher limit. If every run stops with the first message, your history is too long for one run: set [`since`](#change-a-setting), or move it to a later day. |
 | `isn't public under this name any more` | Use the repository's new name in your settings and entries. If it is gone or private, take it out of both. |
 | `Profile user changed` | This log was made for another GitHub login. Set [`user`](#change-a-setting) back, or start a new log for the new one. If you renamed your account, only a new log works. |
 | `Repository identity changed` | A repository was deleted and made again under the same name. Take it out of [`repositories`](#change-a-setting), and your own entries for it out of `fixlog.json`. Let FixLog run once, then put both back. With `your-login/*`, name your other repositories for that one run. |
