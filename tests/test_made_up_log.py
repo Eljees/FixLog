@@ -3,22 +3,29 @@
 from contextlib import redirect_stdout
 import io
 from pathlib import Path
+import re
 import unittest
 
 from fixlog.cli import main
 from fixlog.model import CHANGE_STATES
 from fixlog.render import RELATION_TEXTS
 
-EXAMPLE_LOG = Path(__file__).resolve().parent / "example_log"
+MADE_UP_LOG = Path(__file__).resolve().parent / "made_up_log"
 
 
-class ExampleLog(unittest.TestCase):
+class MadeUpLog(unittest.TestCase):
     def test_its_readme_is_the_one_that_fixlog_writes(self):
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["--root", str(EXAMPLE_LOG), "check"]), 0)
+            self.assertEqual(main(["--root", str(MADE_UP_LOG), "check"]), 0)
+
+    def test_no_link_leads_to_a_real_person(self):
+        """GitHub refuses a user name with two hyphens in a row, so nobody can have these names."""
+        readme = (MADE_UP_LOG / "README.md").read_text(encoding="utf-8")
+        owners = set(re.findall(r"https://github\.com/([\w-]+)", readme)) - {"jguida941"}
+        self.assertEqual([owner for owner in owners if "--" not in owner], [])
 
     def test_it_has_a_change_in_every_state_and_with_every_kind_of_link(self):
-        readme = (EXAMPLE_LOG / "README.md").read_text(encoding="utf-8")
+        readme = (MADE_UP_LOG / "README.md").read_text(encoding="utf-8")
         for text in [
             *RELATION_TEXTS.values(),
             *(state.description for state in CHANGE_STATES.values()),
