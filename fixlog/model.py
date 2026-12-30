@@ -251,6 +251,11 @@ def bug_labels(config):
     return {label.casefold() for label in config.get("bug_labels", ["bug"])}
 
 
+def neutral_title(issue):
+    """The title of an issue that FixLog found by itself, as long as nobody typed one: none of GitHub's words."""
+    return f"Public issue #{ref_parts(issue)[2]}"
+
+
 def visible_entries(config, snapshot):
     """Yield the user's entries, with the automatic credit added where they linked no fix, then the automatic entries."""
     excluded_refs = set(config["exclude"])
@@ -259,7 +264,7 @@ def visible_entries(config, snapshot):
     for issue, credit in snapshot.get("auto", {}).items():
         if issue in excluded_refs or credit["ref"] in excluded_refs:
             continue
-        _, _, number = ref_parts(issue)
+        title_on_github = credit.get("title") if config.get("issue_titles") else None
         if "comment_id" in credit and allowed_bug_labels:
             evidence_fields = {"maintainer_record": credit["comment_id"]}
             relation = "maintainer-link"
@@ -273,7 +278,7 @@ def visible_entries(config, snapshot):
             continue
         automatic_entries[issue] = {
             "issue": issue,
-            "title": f"Public issue #{number}",
+            "title": title_on_github or neutral_title(issue),
             **evidence_fields,
             "implementations": [{"ref": credit["ref"], "relation": relation}],
         }
@@ -288,9 +293,11 @@ def visible_entries(config, snapshot):
             and not has_fix_link(entry)
             and automatic_entry["implementations"][0]["ref"] not in manually_linked_changes
         ):
+            has_typed_title = entry["title"] != neutral_title(issue_or_change)
             yield {
                 **automatic_entry,
                 **entry,
+                "title": entry["title"] if has_typed_title else automatic_entry["title"],
                 "implementations": automatic_entry["implementations"] + entry["implementations"],
             }
         else:
@@ -328,7 +335,7 @@ def validated_config(config):
     need_fields(
         config,
         ("version", "user", "repositories", "entries", "exclude"),
-        ("since", "bug_labels", "months"),
+        ("since", "bug_labels", "months", "issue_titles"),
     )
     labels = config.get("bug_labels", ["bug"])
     need(
@@ -356,6 +363,10 @@ def validated_config(config):
         "months" not in config
         or (type(config["months"]) is int and 1 <= config["months"] <= MOST_MONTHS),
         f'The "months" must be a whole number from 1 to {MOST_MONTHS}, such as 12.',
+    )
+    need(
+        type(config.get("issue_titles", False)) is bool,
+        'The "issue_titles" must be true or false.',
     )
     excluded_refs = config["exclude"]
     need(
@@ -609,8 +620,11 @@ def validate_credit(issue, credit, snapshot):
     repository, _, _ = ref_parts(need_tracked_ref(issue, repositories, "#"))
     comes_from_comment = isinstance(credit, dict) and "comment_id" in credit
     need_fields(
-        credit, ("ref", "revision", "event_id", "comment_id" if comes_from_comment else "bug_label")
+        credit,
+        ("ref", "revision", "event_id", "comment_id" if comes_from_comment else "bug_label"),
+        ("title",),
     )
+    need("title" not in credit or is_printable_line(credit["title"]), "Invalid saved issue title.")
     change = need_tracked_ref(credit["ref"], repositories, "!" if comes_from_comment else "!@")
     change_facts, issue_facts = items.get(change, {}), items.get(issue, {})
     need(

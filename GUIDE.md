@@ -11,6 +11,7 @@ Edit the values under `with:` in `.github/workflows/fixlog.yml` and commit. To u
 | `repositories` | `your-login/*` for all public repositories of an account, or `owner/name` for one. Separate several with commas. It can be someone else's project that you contribute to. | All public repositories of the account that owns the log |
 | `bug_labels` | The issue labels that mark a bug, separated by commas. Put quotes around the line if a label holds a colon: `"bug, type: bug"` | `bug` |
 | `months` | How many calendar months the README lists, such as `12`. The current month counts as one. | All of them |
+| `issue_titles` | `true` to show the title that an issue has on GitHub, unless you typed your own | `Public issue #42` and the like |
 | `since` | The first day to look for fixes, such as `2026-01-31` | No limit |
 | `user` | The GitHub login of the person whose fixes are listed | The account that owns the log |
 
@@ -18,7 +19,9 @@ If an organization owns the log's repository, set `user`, because FixLog lists o
 
 `months` only shortens the README's list. Older entries stay in `data/records.json` and a sync still checks them on GitHub, so a higher number lists them again. The README's first sentence says since when it lists fixes and how many there are in all. The months count back from the last saved check, which FixLog renews at least once a month.
 
-The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists and `months` is a number: `"repositories": ["your-login/*"], "months": 12`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
+With `issue_titles: true`, your README shows words that other people may have written. Whoever can edit an issue on GitHub can change its title, and the next sync brings the change to your README. To keep one title as you want it, [type your own](#curate-one-entry). FixLog doesn't use a title that is longer than 240 characters or has invisible characters in it, as some emoji do.
+
+The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists, `months` is a number, and `issue_titles` is `true` or `false`: `"repositories": ["your-login/*"], "months": 12, "issue_titles": true`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
 
 ## Use it from the command line
 
@@ -116,7 +119,7 @@ You can also edit `entries` in `fixlog.json` directly. For example:
 }
 ```
 
-Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be public and covered by your `repositories` setting. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The log will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. Automatic rows and review suggestions use neutral public issue numbers, not remote titles. Remote titles, bodies, comment prose, e-mails, and commit messages never enter the log. Editorial text is yours to review before publication.
+Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be public and covered by your `repositories` setting. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The log will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. Automatic rows use neutral public issue numbers unless you set `issue_titles`, and review suggestions always do. Issue texts, comments, e-mails and commit messages never enter the log. Editorial text is yours to review before publication.
 
 | Public evidence | Decision |
 |---|---|

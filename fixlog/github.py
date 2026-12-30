@@ -28,6 +28,7 @@ from .model import (
     entry_subject,
     github_url,
     is_login,
+    is_printable_line,
     is_repository_name,
     is_tracked,
     need,
@@ -430,6 +431,7 @@ def issue_facts(answer, number):
         state = "reopened"
     date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
     return {"state": state, "date": date}, {
+        "title": answer.get("title"),
         "reason": state_reason,
         "closed_at": answer.get("closed_at"),
         "labels": label_names(answer),
@@ -614,6 +616,12 @@ def collect(api, config, previous=None):
     for issue, credit in credits.items():
         for ref in (issue, credit["ref"]):
             snapshot["items"][ref], _ = read_once(ref)
+        if config.get("issue_titles"):
+            _, issue_details = read_once(issue)
+            title = issue_details["title"]
+            need(isinstance(title, str) and title, "Malformed title of an issue.")
+            if is_printable_line(title):
+                credit["title"] = title
     if credits:
         snapshot["auto"] = credits
     if suggestions:

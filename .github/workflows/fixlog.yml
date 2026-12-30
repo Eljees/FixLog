@@ -18,6 +18,9 @@ on:
       months:
         description: "How many calendar months the README lists, such as 12. The current one counts. Default: all."
         type: string
+      issue_titles:
+        description: "true shows an issue's own title from GitHub if you typed none. Default: false."
+        type: string
 
 permissions:
   contents: write

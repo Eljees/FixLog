@@ -126,8 +126,31 @@ class WorkflowSettings(unittest.TestCase):
         self.assertIn(b"has **0 recorded fixes** since ", self.outputs()[1])
         self.assertEqual(self.counted(), ["octo/compass#4", "octo/lamp#4"])
 
+    def test_the_issue_titles_of_the_workflow_are_true_or_false(self):
+        self.on_github("sync")
+        before = self.outputs()
+        for text in ("yes", "1", "on", "true false", "truee"):
+            with self.subTest(text=text):
+                self.assertIn(
+                    'The "issue_titles" must be true or false.',
+                    self.on_github("sync", rc=2, issue_titles=text),
+                )
+                self.assertEqual(self.outputs(), before)
+        for text, value in (("true", True), (" True ", True), ("false", False), ("FALSE", False)):
+            with self.subTest(text=text):
+                self.on_github("sync", issue_titles=text)
+                self.assertEqual(self.records()["workflow"]["values"], {"issue_titles": value})
+                self.assertEqual(
+                    b"| [DO-NOT-EXPORT: title of issue 4](" in self.outputs()[1], value
+                )
+
     def test_a_computer_uses_the_values_that_github_handed_over(self):
-        for values in ({}, {"repositories": "octo/lamp"}, {"months": "1"}):
+        for values in (
+            {},
+            {"repositories": "octo/lamp"},
+            {"months": "1"},
+            {"issue_titles": "true"},
+        ):
             with self.subTest(values=values):
                 self.on_github("sync", **values)
                 from_github = self.outputs()

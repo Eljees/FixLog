@@ -1,4 +1,7 @@
-"""The README of a log. The same settings and records always give the same text, and none of it is GitHub's prose."""
+"""The README of a log. The same settings and records always give the same text.
+
+None of it is GitHub's prose, except the titles of issues if the user sets "issue_titles".
+"""
 
 from collections import Counter
 import html
@@ -169,8 +172,13 @@ def source_notes(snapshot, row):
     entry, items = row.entry, snapshot["items"]
     repository, _, _ = ref_parts(row.issue_or_change)
     issue_state = items[row.issue_or_change]["state"] if "issue" in entry else None
+    title = escaped_markdown(entry["title"])
+    title_on_github = snapshot.get("auto", {}).get(row.issue_or_change, {}).get("title")
+    if entry["title"] == title_on_github:
+        # Anyone could have written this one. Inside a link, GitHub makes no other links or formulas of it.
+        title = f"[{title}]({github_url(row.issue_or_change)})"
     lines = [
-        f"### {escaped_markdown(entry['title'])}",
+        f"### {title}",
         "",
         f"**{row.label}** · {row.date} UTC · {f'Issue {issue_state}' if issue_state else 'No linked issue'}",
     ]
