@@ -10,7 +10,7 @@ Three rows from [a real log](https://github.com/jguida941/bug-fix-history):
 | 2026‑12‑16 | dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
 | 2026‑11‑30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
 
-By default, FixLog looks in all your public repositories. You can also choose others you contribute to. FixLog looks for closed issues labeled `bug` and [adds an entry automatically](GUIDE.md#what-gets-added-automatically) when GitHub’s records show which change closed the issue and that you authored it.
+By default, FixLog looks in all your public repositories. You can also choose others you contribute to. FixLog looks for closed issues labeled `bug` and [adds an entry automatically](HOW-IT-WORKS.md#what-gets-added-automatically) when GitHub’s records show which change closed the issue and that you authored it.
 
 You can also add entries by hand, edit titles, hide entries and link regression tests. FixLog checks GitHub’s records. It can’t confirm that the bug is gone.
 
@@ -57,8 +57,8 @@ The workflow runs daily and whenever you change `fixlog.json` or the workflow fi
 ## More in the guide
 
 - [Choose repositories, labels, months, a table or a list, a GitHub user and a start date](GUIDE.md#change-a-setting)
-- [Add, rename or hide an entry](GUIDE.md#curate-one-entry)
-- [Link a specific implementation or regression test](GUIDE.md#link-a-specific-implementation-or-regression-source)
+- [Add, rename or hide an entry](GUIDE.md#add-rename-or-hide-an-entry)
+- [Link a specific implementation or regression test](GUIDE.md#link-a-test-or-a-commit)
 - [Run FixLog from the command line](GUIDE.md#use-it-from-the-command-line)
 - [Add workflow steps before or after FixLog](GUIDE.md#add-your-own-steps)
 
