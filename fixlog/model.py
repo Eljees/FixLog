@@ -320,11 +320,15 @@ RETIRED_ATTESTATIONS = (
     "Keep the old log and tool, or see the migration note in GUIDE.md."
 )
 
+MOST_MONTHS = 1200
+
 
 def validated_config(config):
     """Check the settings and entries, and return them."""
     need_fields(
-        config, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels")
+        config,
+        ("version", "user", "repositories", "entries", "exclude"),
+        ("since", "bug_labels", "months"),
     )
     labels = config.get("bug_labels", ["bug"])
     need(
@@ -347,6 +351,11 @@ def validated_config(config):
     need(
         "since" not in config or is_date(config["since"]),
         'The "since" date must look like 2026-01-31.',
+    )
+    need(
+        "months" not in config
+        or (type(config["months"]) is int and 1 <= config["months"] <= MOST_MONTHS),
+        f'The "months" must be a whole number from 1 to {MOST_MONTHS}, such as 12.',
     )
     excluded_refs = config["exclude"]
     need(

@@ -63,9 +63,20 @@ def history_rows(config, snapshot):
     return rows
 
 
+def first_listed_month(config, snapshot):
+    """The first of the last "months" calendar months, such as 2026-01, counted from the saved check. None lists all."""
+    if "months" not in config or "checked" not in snapshot:
+        return None
+    year, month, _ = map(int, snapshot["checked"].split("-"))
+    first_month_number = 12 * year + month - config["months"]
+    return f"{first_month_number // 12:04}-{first_month_number % 12 + 1:02}"
+
+
 def render(config, snapshot, has_fixlog_json=True):
     """The README. A log without fixlog.json has its settings in the workflow file, so the README links that one."""
-    rows = history_rows(config, snapshot)
+    all_rows = history_rows(config, snapshot)
+    first_month = first_listed_month(config, snapshot)
+    rows = [row for row in all_rows if first_month is None or row.date[:7] >= first_month]
     settings_link = (
         "[Records](fixlog.json)"
         if has_fixlog_json
@@ -76,7 +87,7 @@ def render(config, snapshot, has_fixlog_json=True):
         "",
         "# FixLog",
         "",
-        *summary(config, snapshot, rows, settings_link),
+        *summary(config, snapshot, rows, all_rows, settings_link),
         "",
         "## History",
         "",
@@ -88,6 +99,11 @@ def render(config, snapshot, has_fixlog_json=True):
             lines += source_notes(snapshot, row)
         lines.append("</details>")
         lines += monthly_activity(rows)
+    elif all_rows:
+        lines.append(
+            f"Nothing to list since {first_month}-01. The records keep the older entries, "
+            'and a higher "months" lists them again.'
+        )
     else:
         lines.append(
             "No bugs listed yet. FixLog adds a bug when GitHub shows which of your changes closed it. "
@@ -96,13 +112,20 @@ def render(config, snapshot, has_fixlog_json=True):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def summary(config, snapshot, rows, settings_link):
+def summary(config, snapshot, rows, all_rows, settings_link):
+    """The text above the table. It counts the listed rows, and names the number in all if "months" is set."""
     count = sum(1 for row in rows if row.fixes)
+    count_in_all = sum(1 for row in all_rows if row.fixes)
     projects = len({ref_parts(row.issue_or_change)[0] for row in rows if row.fixes})
     checked = f"{snapshot['checked']} (UTC)" if "checked" in snapshot else "no date saved yet"
+    first_month = first_listed_month(config, snapshot)
+    since, in_all = (
+        (f" since {first_month}-01", f", and {count_in_all} in all") if first_month else ("", "")
+    )
     return [
         f"[@{config['user']}](https://github.com/{config['user']}) has **{count} recorded "
-        f"{'fix' if count == 1 else 'fixes'}** across {projects} public {'project' if projects == 1 else 'projects'}. "
+        f"{'fix' if count == 1 else 'fixes'}**{since} across {projects} public "
+        f"{'project' if projects == 1 else 'projects'}{in_all}. "
         "The table links problems, changes and tests where available. "
         "FixLog checks the change's GitHub record, not that the bug is gone.",
         "",

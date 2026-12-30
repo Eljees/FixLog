@@ -15,6 +15,9 @@ on:
       bug_labels:
         description: "Issue labels that mark a bug. Separate several with commas. Default: bug."
         type: string
+      months:
+        description: "How many calendar months the README lists, such as 12. The current one counts. Default: all."
+        type: string
 
 permissions:
   contents: write

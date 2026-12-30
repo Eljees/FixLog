@@ -114,8 +114,20 @@ class WorkflowSettings(unittest.TestCase):
                 self.assertEqual(self.counted(), expected)
                 (self.root / "data/records.json").unlink()
 
+    def test_the_months_of_the_workflow_are_a_whole_number(self):
+        self.on_github("sync")
+        before = self.outputs()
+        for text in ("twelve", "0", "-3", "1.5", "12 months", "true", "1201", "9" * 5000):
+            with self.subTest(text=text[:20]):
+                self.assertIn('The "months" must be', self.on_github("sync", rc=2, months=text))
+                self.assertEqual(self.outputs(), before)
+        self.on_github("sync", months=" 1 ")
+        self.assertEqual(self.records()["workflow"]["values"], {"months": 1})
+        self.assertIn(b"has **0 recorded fixes** since ", self.outputs()[1])
+        self.assertEqual(self.counted(), ["octo/compass#4", "octo/lamp#4"])
+
     def test_a_computer_uses_the_values_that_github_handed_over(self):
-        for values in ({}, {"repositories": "octo/lamp"}):
+        for values in ({}, {"repositories": "octo/lamp"}, {"months": "1"}):
             with self.subTest(values=values):
                 self.on_github("sync", **values)
                 from_github = self.outputs()

@@ -36,6 +36,7 @@ You need one file in a new repository. FixLog writes the README and the records.
        with:
          bug_labels: bug
          # repositories: your-login/*, another-owner/project
+         # months: 12
          # since: 2026-01-31
          # user: your-login
    ```
@@ -46,7 +47,7 @@ FixLog looks for closed issues with the label `bug`. If your repositories use an
 
 ## More in the guide
 
-- [Change a setting](GUIDE.md#change-a-setting): which repositories, which labels and since when.
+- [Change a setting](GUIDE.md#change-a-setting): which repositories, which labels and how many months.
 - [Add, title or hide an entry](GUIDE.md#curate-one-entry), or [link a test](GUIDE.md#link-a-specific-implementation-or-regression-source).
 - [Use the command line](GUIDE.md#use-it-from-the-command-line) on your own computer.
 - [Add your own steps](GUIDE.md#add-your-own-steps) before or after FixLog in the workflow.

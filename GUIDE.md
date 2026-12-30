@@ -10,12 +10,15 @@ Edit the values under `with:` in `.github/workflows/fixlog.yml` and commit. To u
 |---|---|---|
 | `repositories` | `your-login/*` for all public repositories of an account, or `owner/name` for one. Separate several with commas. It can be someone else's project that you contribute to. | All public repositories of the account that owns the log |
 | `bug_labels` | The issue labels that mark a bug, separated by commas. Put quotes around the line if a label holds a colon: `"bug, type: bug"` | `bug` |
+| `months` | How many calendar months the README lists, such as `12`. The current month counts as one. | All of them |
 | `since` | The first day to look for fixes, such as `2026-01-31` | No limit |
 | `user` | The GitHub login of the person whose fixes are listed | The account that owns the log |
 
 If an organization owns the log's repository, set `user`, because FixLog lists one person's fixes. Without it, the run stops and says so.
 
-The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists: `"repositories": ["your-login/*"]`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
+`months` only shortens the README's list. Older entries stay in `data/records.json` and a sync still checks them on GitHub, so a higher number lists them again. The README's first sentence says since when it lists fixes and how many there are in all. The months count back from the last saved check, which FixLog renews at least once a month.
+
+The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists and `months` is a number: `"repositories": ["your-login/*"], "months": 12`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
 
 ## Use it from the command line
 
