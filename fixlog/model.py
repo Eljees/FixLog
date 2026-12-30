@@ -235,12 +235,9 @@ def test_links_and_stale_paths(entry, snapshot):
     }
     links, stale_paths = [], []
     for tested_change, sha, path in tests:
-        repository, _, _ = ref_parts(tested_change)
         # A pull request and its merge commit are one change, so a test of either is a test of the other.
         changes_at_this_revision = [
-            change
-            for change, credited_sha in credited_revisions.items()
-            if credited_sha == sha and ref_parts(change)[0] == repository
+            change for change, credited_sha in credited_revisions.items() if credited_sha == sha
         ]
         if changes_at_this_revision:
             change = (
@@ -248,6 +245,7 @@ def test_links_and_stale_paths(entry, snapshot):
                 if tested_change in changes_at_this_revision
                 else changes_at_this_revision[0]
             )
+            repository, _, _ = ref_parts(change)
             file, separator, lines = path.partition("#")
             links.append(
                 (

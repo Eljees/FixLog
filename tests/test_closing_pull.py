@@ -1,6 +1,6 @@
 """GitHub's own record of a closing names the pull request whose merge closed the issue. Nothing else counts as that."""
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
 import io
 import json
@@ -317,6 +317,8 @@ class MergeCommits(FixesInCompass):
                 self.save()
                 self.cli("sync")
                 self.assertEqual(self.credited_changes(), {})
+        # In all of an owner's repositories, FixLog looks for the user's fixes only, so it suggests nothing here.
+        self.assertNotIn("suggestions", self.records())
 
     def test_a_wrong_credit_from_an_earlier_version_goes_away(self):
         self.merge_fix(by="friend", message=None, body="", title="Fixes #4", merged_by="octo")
@@ -352,6 +354,19 @@ class MergeCommits(FixesInCompass):
         self.cli("sync")
         self.assertEqual(self.credited_changes(), {f"{COMPASS}#4": f"{COMPASS}@{sha}"})
 
+    def test_a_merge_belongs_to_its_author_while_the_pull_request_with_it_is_open(self):
+        sha = self.github.add_commit(COMPASS, "octo", "Merge main\n\nFixes #4", is_merge=True)
+        self.merge_fix(by="friend", body="")
+        pull = {**self.github.pulls[COMPASS, 9], "merged": False, "merge_commit_sha": None}
+        answer = self.github.get
+
+        def get(path):
+            return ([pull], False) if f"/commits/{sha}/pulls" in path else answer(path)
+
+        with patch.object(self.github, "get", side_effect=get):
+            self.cli("sync")
+        self.assertEqual(self.credited_changes(), {f"{COMPASS}#4": f"{COMPASS}@{sha}"})
+
     def test_a_merge_inside_a_pull_request_belongs_to_its_author(self):
         sha = self.github.add_commit(
             COMPASS, "octo", "Merge main\n\nFixes #4", is_merge=True, branch="needle"
@@ -383,7 +398,7 @@ class MergeCommits(FixesInCompass):
             sha for (_, sha), commit in self.github.commits.items() if len(commit["parents"]) == 2
         )
         commit = self.github.commits[COMPASS, sha]
-        for parents in (None, {}, "x", 2):
+        for parents in (None, {}, "x", 2, ["x"], [None, None]):
             with self.subTest(parents=parents), patch.dict(commit, parents=parents):
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), before)
@@ -424,10 +439,20 @@ class EvidenceOfAClosing(FixesInCompass):
 
     def test_a_commit_links_the_event_that_names_it(self):
         self.github.add_commit(COMPASS, "octo", "Fixes #4")
-        self.cli("sync")
+        self.merge_fix(body="For #4")
         (closing,) = self.github.issues[COMPASS, 4]["timeline"]
         address = f"https://api.github.com/repos/{COMPASS}/issues/events/{closing['id']}"
-        self.assertIn(f"[GitHub closing event]({address})", self.outputs()[1].decode())
+        with_a_reference = {
+            "issue": f"{COMPASS}#4",
+            "title": "The needle pointed south",
+            "implementations": [{"ref": f"{COMPASS}!9", "relation": "reference"}],
+        }
+        for entries in ([], [with_a_reference]):
+            self.config["entries"] = entries
+            self.save()
+            self.cli("sync")
+            with self.subTest(entries=entries):
+                self.assertIn(f"[GitHub closing event]({address})", self.outputs()[1].decode())
 
 
 class TestsOfAMergeCommit(FixesInCompass):
@@ -464,6 +489,25 @@ class TestsOfAMergeCommit(FixesInCompass):
         self.assertEqual(entry["tests"], ["tests/test_needle.py", "tests/test_north.py"])
         self.assertEqual(entry["test_source"], {"change": f"{COMPASS}!9", "revision": sha})
 
+    def test_a_test_stays_with_the_change_that_it_was_linked_to(self):
+        self.merge_fix(body="", message=None, merged_by="octo")
+        sha = self.github.pulls[COMPASS, 9]["merge_commit_sha"]
+        changes = [f"{COMPASS}!9", f"{COMPASS}@{sha}"]
+        for tested_change, name in zip(changes, ("PR #9", sha[:9])):
+            self.config["entries"] = [
+                {
+                    "issue": f"{COMPASS}#4",
+                    "title": "The needle pointed south",
+                    "implementations": [{"ref": ref, "relation": "full"} for ref in changes],
+                    "test_source": {"change": tested_change, "revision": sha},
+                    "tests": ["tests/test_needle.py"],
+                }
+            ]
+            self.save()
+            self.cli("sync")
+            with self.subTest(name):
+                self.assertIn(f"Linked test for [{name}]", self.outputs()[1].decode())
+
 
 class WithoutToken(FixesInCompass):
     """GitHub answers GraphQL requests only with a token."""
@@ -474,6 +518,12 @@ class WithoutToken(FixesInCompass):
         self.cli("sync")
         self.merge_fix(10, body="Fixes #5")
         self.github.token = None
+        with (
+            redirect_stdout(io.StringIO()) as summary_for_the_commit,
+            redirect_stderr(io.StringIO()),
+        ):
+            fixture.main(["--root", str(self.root), "sync", "--changes-only"])
+        self.assertNotIn("FIXLOG_GITHUB_TOKEN", summary_for_the_commit.getvalue())
         said = self.cli("sync")
         self.assertIn("FIXLOG_GITHUB_TOKEN", said)
         self.assertIn("1 closed issue may have a fix to count", said)

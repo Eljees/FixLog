@@ -232,8 +232,12 @@ def change_author_id(api, answer, ref, user_id):
     author = author_id(answer, kind)
     if kind == "!" or author != user_id:
         return author
-    need(isinstance(answer.get("parents"), list), "Missing list of a commit's parents.")
-    if len(answer["parents"]) < 2:
+    parents = answer.get("parents")
+    need(
+        isinstance(parents, list) and all(isinstance(parent, dict) for parent in parents),
+        "Malformed list of a commit's parents.",
+    )
+    if len(parents) < 2:
         return author
     pulls, _ = api.get(f"/repos/{repository}/commits/{sha}/pulls?per_page=100")
     need(
