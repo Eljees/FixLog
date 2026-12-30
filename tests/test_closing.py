@@ -10,7 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from fixlog.closing import hinted_issues
+from fixlog.closing import issues_after_closing_words
 from fixlog.github import GitHub
 from fixlog.model import Problem
 from tests import test_cli as fixture
@@ -519,5 +519,6 @@ class Closure(unittest.TestCase):
             ("Fixes #4abc or Fixes #5/another-path.", []),
         ):
             with self.subTest(text=text):
-                self.assertEqual(hinted_issues(REPO, text), {f"{REPO}#{n}" for n in numbers})
-        self.assertEqual(hinted_issues("octo/issues", "Fixes https://github.com/Octo/Issues/issues/3"), {"octo/issues#3"})
+                self.assertEqual(issues_after_closing_words(REPO, text), {f"{REPO}#{n}" for n in numbers})
+        self.assertEqual(issues_after_closing_words("octo/issues", "Fixes https://github.com/Octo/Issues/issues/3"),
+                         {"octo/issues#3"})

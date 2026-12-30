@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import unquote_plus
 
-from fixlog.model import Problem, configuration
+from fixlog.model import Problem, validated_config
 from tests import test_cli as fixture
 from tests.fake_github import FakeGitHub
 
@@ -202,7 +202,7 @@ class OwnerRepositories(unittest.TestCase):
     def test_the_star_stands_only_for_all_repositories_of_one_owner(self):
         for source in ("*", "*/*", "octo/", "octo/*x", "octo/comp*", "Octo/*", "octo/**"):
             with self.subTest(source=source), self.assertRaises(Problem):
-                configuration({**self.config, "repositories": [source]})
+                validated_config({**self.config, "repositories": [source]})
 
     def test_init_accepts_it(self):
         folder = self.root/"new"

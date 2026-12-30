@@ -10,9 +10,9 @@ import tempfile
 
 from .curation import RELATIONS, add_or_change_entry, change_exclusions
 from .github import GitHub, collect
-from .model import (Problem, checked_tests, configuration, day, entry_refs, journal_entries, need, need_snapshot_for,
-                    normalize_github_login, normalize_repository_name, qualifying_changes, ref_parts, review_suggestions,
-                    subject, url, validate_snapshot)
+from .model import (Problem, credited_changes, entry_refs, entry_subject, github_url, is_date, journal_entries, need,
+                    need_snapshot_for, normalize_github_login, normalize_repository_name, ref_parts, review_suggestions,
+                    test_links_and_stale_paths, validate_snapshot, validated_config)
 from .render import MARK, render
 from .workflow_settings import settings_in_force
 
@@ -21,15 +21,15 @@ FIXLOG_JSON, RECORDS, README, LOCK = (
     Path("fixlog.json"), Path("data", "records.json"), Path("README.md"), Path(".fixlog.lock"))
 
 
-def encode(doc):
-    return (json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+def json_bytes(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def pairs(items):
+def object_without_duplicate_keys(pairs):
     result = {}
-    for k, v in items:
-        need(k not in result, "Duplicate JSON key.")
-        result[k] = v
+    for key, value in pairs:
+        need(key not in result, "Duplicate JSON key.")
+        result[key] = value
     return result
 
 
@@ -45,7 +45,7 @@ def parse_fixlog_json(content):
     if content is None:
         return None
     try:
-        fixlog_json = json.loads(content, object_pairs_hook=pairs)
+        fixlog_json = json.loads(content, object_pairs_hook=object_without_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise Problem(f"fixlog.json isn't valid JSON: line {exc.lineno}, column {exc.colno}: {exc.msg}.") from None
     need(isinstance(fixlog_json, dict), "fixlog.json must hold one JSON object.")
@@ -71,52 +71,53 @@ def replace_file(path, content):
 
 
 @contextlib.contextmanager
-def writer(root):
-    lock = root/LOCK
+def writer_lock(root):
+    """Keep other commands from writing to the same log. An interrupted run leaves the lock file behind."""
+    lock_file = root/LOCK
     try:
-        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        descriptor = os.open(lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
         raise Problem("Another writer may be running. See GUIDE.md for interrupted runs.") from None
-    os.close(fd)
+    os.close(descriptor)
     try:
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        lock_file.unlink(missing_ok=True)
 
 
 def utc_today():
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-def snapshot_facts_to_compare(state, include_candidates=True):
+def snapshot_facts_to_compare(snapshot, include_candidates=True):
     """The part of a snapshot that has to differ before a refresh saves a new one.
 
     The check date and the position of a known default branch are left out. The list of candidates is optional.
     """
     return {
-        **{name: value for name, value in state.items()
+        **{name: value for name, value in snapshot.items()
            if name != "checked" and (include_candidates or name != "candidates")},
-        "repos": {name: {key: True if key == "default_tip" else value for key, value in meta.items()}
-                  for name, meta in state["repos"].items()},
+        "repos": {name: {key: True if key == "default_tip" else value for key, value in repository_facts.items()}
+                  for name, repository_facts in snapshot["repos"].items()},
     }
 
 
-def date_view(config, state, when):
-    out = [f"Recorded fix activity for {when} UTC (saved observations):"]
-    for entry in sorted(journal_entries(config, state), key=subject):
-        anchor = subject(entry)
-        changes = sorted(key for key, row in qualifying_changes(entry, state) if row["date"] == when)
+def activity_on_date(config, snapshot, date):
+    lines = [f"Recorded fix activity for {date} UTC (saved observations):"]
+    for entry in sorted(journal_entries(config, snapshot), key=entry_subject):
+        issue_or_change = entry_subject(entry)
+        changes = sorted(change for change, facts in credited_changes(entry, snapshot) if facts["date"] == date)
         if changes:
-            note = f" (issue {state['items'][anchor]['state']})" if "issue" in entry else ""
+            note = f" (issue {snapshot['items'][issue_or_change]['state']})" if "issue" in entry else ""
             if "maintainer_record" in entry:
                 note += " (maintainer-linked)"
-            out.append(f"{anchor} | {entry['title']}{note}")
-            for key in changes:
-                basis = "PR merge date" if ref_parts(key)[1] == "!" else "Committer date, not landing date"
-                out.append(f"  {basis}: {key}")
-    if len(out) == 1:
-        out.append("No qualifying changes recorded.")
-    return "\n".join(out)
+            lines.append(f"{issue_or_change} | {entry['title']}{note}")
+            for change in changes:
+                date_meaning = "PR merge date" if ref_parts(change)[1] == "!" else "Committer date, not landing date"
+                lines.append(f"  {date_meaning}: {change}")
+    if len(lines) == 1:
+        lines.append("No qualifying changes recorded.")
+    return "\n".join(lines)
 
 
 class Log:
@@ -127,7 +128,8 @@ class Log:
         self.bytes_at_start = self.current_bytes()
         fixlog_json_bytes, records_bytes = self.bytes_at_start
         self.fixlog_json = parse_fixlog_json(fixlog_json_bytes)
-        self.records = None if records_bytes is None else json.loads(records_bytes, object_pairs_hook=pairs)
+        self.records = None if records_bytes is None else json.loads(
+            records_bytes, object_pairs_hook=object_without_duplicate_keys)
         self.config, self.workflow_record = settings_in_force(root, self.fixlog_json, self.records)
 
     def current_bytes(self):
@@ -155,37 +157,37 @@ class Log:
         readme = self.readme_of(snapshot)
         self.need_unchanged_files()
         if snapshot is not self.records:
-            replace_file(self.root/RECORDS, encode(snapshot))
+            replace_file(self.root/RECORDS, json_bytes(snapshot))
         replace_file(self.root/README, readme)
 
 
 def init(root, args):
     root.mkdir(parents=True, exist_ok=True)
-    with writer(root):
+    with writer_lock(root):
         need(not any((root/path).exists() for path in (FIXLOG_JSON, RECORDS, README)),
              "Initialize in an empty directory without an existing configuration, records or README.")
         config = {"version": 1, "user": normalize_github_login(args.user),
                   "repositories": [normalize_repository_name(name) for name in args.repo], "entries": [], "exclude": []}
         if args.since:
             config["since"] = args.since
-        replace_file(root/FIXLOG_JSON, encode(configuration(config)))
+        replace_file(root/FIXLOG_JSON, json_bytes(validated_config(config)))
     print("Created fixlog.json. Next: fixlog sync, then fixlog review." if config["repositories"] else
           'Created fixlog.json. No repository is tracked yet: list each one in "repositories", '
           'such as "owner/name", or "owner/*" for all public ones, before fixlog sync.')
 
 
 def today(log, args):
-    print(date_view(log.config, log.saved_snapshot(), args.date or utc_today()))
+    print(activity_on_date(log.config, log.saved_snapshot(), args.date or utc_today()))
 
 
 def add(log, args):
-    with writer(log.root):
+    with writer_lock(log.root):
         snapshot = log.saved_snapshot() if args.test else None
         save_curation(log, add_or_change_entry(log.config, args, snapshot))
 
 
 def exclude(log, args):
-    with writer(log.root):
+    with writer_lock(log.root):
         save_curation(log, change_exclusions(log.config, args))
 
 
@@ -196,7 +198,8 @@ def save_curation(log, config):
         return
     # A setting that only the workflow file holds stays out of fixlog.json.
     names_in_file = {"version", "entries", "exclude", *(log.fixlog_json or {})}
-    replace_file(log.root/FIXLOG_JSON, encode({name: value for name, value in config.items() if name in names_in_file}))
+    replace_file(log.root/FIXLOG_JSON,
+                 json_bytes({name: value for name, value in config.items() if name in names_in_file}))
     print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal.")
 
 
@@ -205,9 +208,9 @@ def review(log, args):
     entries = list(journal_entries(log.config, snapshot))
     suggestions = review_suggestions(log.config, snapshot)
     for entry in entries:
-        _, stale_paths = checked_tests(entry, snapshot)
+        _, stale_paths = test_links_and_stale_paths(entry, snapshot)
         if stale_paths:
-            print(f"Test links need review for {subject(entry)}: {', '.join(stale_paths)}. "
+            print(f"Test links need review for {entry_subject(entry)}: {', '.join(stale_paths)}. "
                   "The credited change no longer matches. Check its source before attaching tests again.")
     if suggestions:
         print("Suggested public links (not confirmed, and a reference isn't counted). Fill in the empty title, "
@@ -222,10 +225,10 @@ def review(log, args):
             print(shlex.join(["fixlog", "add", issue, "--title", ""]))
     if args.all:
         refs_in_entries = set().union(*map(entry_refs, entries))
-        uncurated = sorted(set(snapshot["candidates"]) - refs_in_entries - set(log.config["exclude"]))
+        refs_without_entry = sorted(set(snapshot["candidates"]) - refs_in_entries - set(log.config["exclude"]))
         if suggestions:
             print()
-        print("\n".join(uncurated) if uncurated else "No uncurated discoveries.")
+        print("\n".join(refs_without_entry) if refs_without_entry else "No uncurated discoveries.")
     elif not suggestions and not issues_without_title:
         print("No suggested public links. Use 'fixlog review --all' to see uncurated IDs.")
 
@@ -237,14 +240,14 @@ def check(log, args):
 
 
 def build(log, args):
-    with writer(log.root):
+    with writer_lock(log.root):
         log.need_generated_readme()
         log.save(log.saved_snapshot())
     print("Built README from saved observations.")
 
 
 def sync(log, args):
-    with writer(log.root):
+    with writer_lock(log.root):
         log.need_generated_readme()
         snapshot = refreshed_snapshot(log, args.changes_only)
         log.save(snapshot)
@@ -260,8 +263,8 @@ def refreshed_snapshot(log, changes_only):
         validate_snapshot(log.records)
         need(log.records["user"] == log.config["user"], "Profile user changed; initialize a separate history.")
     snapshot = collect(GitHub(), log.config, log.records)
-    snapshot["counted"] = sorted(subject(entry) for entry in journal_entries(log.config, snapshot)
-                                 if any(True for _ in qualifying_changes(entry, snapshot)))
+    snapshot["counted"] = sorted(entry_subject(entry) for entry in journal_entries(log.config, snapshot)
+                                 if any(True for _ in credited_changes(entry, snapshot)))
     snapshot["checked"] = utc_today()
     if log.workflow_record:
         snapshot["workflow"] = log.workflow_record
@@ -284,9 +287,9 @@ def print_changes(records, snapshot, changes_only):
     counted_before = set(records["counted"]) if records is not None else set()
     counted_now = set(snapshot["counted"])
     for issue_or_change in sorted(counted_now - counted_before):
-        print(f"Added: {url(issue_or_change)}")
+        print(f"Added: {github_url(issue_or_change)}")
     for issue_or_change in sorted(counted_before - counted_now):
-        print(f"No longer counted: {url(issue_or_change)}")
+        print(f"No longer counted: {github_url(issue_or_change)}")
 
 
 COMMANDS = {"add": add, "exclude": exclude, "today": today, "review": review, "check": check, "build": build, "sync": sync}
@@ -299,7 +302,7 @@ def run(args):
         init(args.root, args)
         return
     if args.command == "today":
-        need(args.date is None or day(args.date), "Use YYYY-MM-DD for a valid UTC date.")
+        need(args.date is None or is_date(args.date), "Use YYYY-MM-DD for a valid UTC date.")
     COMMANDS[args.command](Log(args.root), args)
 
 
@@ -307,33 +310,36 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="fixlog", description="An evidence-linked history of public GitHub fixes.")
     parser.add_argument("--root", type=Path, default=Path("."), help="directory holding fixlog.json (default: current)")
     commands = parser.add_subparsers(dest="command", required=True)
-    init = commands.add_parser("init", help="create a new configuration in an empty directory")
-    init.add_argument("--user", required=True)
-    init.add_argument("--repo", action="append", default=[], help="public owner/name, or owner/* for all public ones; repeatable")
-    init.add_argument("--since", help="inclusive UTC date for discovering candidates")
-    add = commands.add_parser("add", help="curate a public issue or change without asserting GitHub facts")
-    add.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
-    add.add_argument("--title", help="required for a new entry")
-    add.add_argument("--description", help="editorial description, never replaced automatically")
-    add.add_argument("--category", help="optional category")
-    add.add_argument("--featured", action="store_true", default=None, help="mark the entry as featured")
-    add.add_argument("--test", action="append", default=[], metavar="PATH[#LSTART-LEND]",
-                     help="link a source at the saved fix revision; repeat for more paths")
-    for rel in RELATIONS:
-        add.add_argument("--" + rel, action="append", default=[], metavar="CHANGE",
-                         help=f"add a {rel} relationship to a PR or commit, repeatable")
-    exclude = commands.add_parser("exclude", help="hide a public record or review candidate while retaining its curation")
-    exclude.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
-    exclude.add_argument("--undo", action="store_true", help="remove the explicit exclusion")
-    today = commands.add_parser("today", help="show eligible changes recorded for a UTC date without syncing")
-    today.add_argument("--date", metavar="YYYY-MM-DD", help="select a UTC date (default: today)")
-    review = commands.add_parser("review", help="show suggested links awaiting curation")
-    review.add_argument("--all", action="store_true", help="also list all uncurated public IDs")
-    for cmd, desc in [("sync", "refresh GitHub facts and render the journal"), ("build", "rebuild Markdown offline"),
-                      ("check", "validate records and generated README offline")]:
-        command = commands.add_parser(cmd, help=desc)
-        if cmd == "sync":
-            command.add_argument("--changes-only", action="store_true", help="print only records added or removed")
+    init_parser = commands.add_parser("init", help="create a new configuration in an empty directory")
+    init_parser.add_argument("--user", required=True)
+    init_parser.add_argument("--repo", action="append", default=[],
+                             help="public owner/name, or owner/* for all public ones; repeatable")
+    init_parser.add_argument("--since", help="inclusive UTC date for discovering candidates")
+    add_parser = commands.add_parser("add", help="curate a public issue or change without asserting GitHub facts")
+    add_parser.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
+    add_parser.add_argument("--title", help="required for a new entry")
+    add_parser.add_argument("--description", help="editorial description, never replaced automatically")
+    add_parser.add_argument("--category", help="optional category")
+    add_parser.add_argument("--featured", action="store_true", default=None, help="mark the entry as featured")
+    add_parser.add_argument("--test", action="append", default=[], metavar="PATH[#LSTART-LEND]",
+                            help="link a source at the saved fix revision; repeat for more paths")
+    for relation in RELATIONS:
+        add_parser.add_argument("--" + relation, action="append", default=[], metavar="CHANGE",
+                                help=f"add a {relation} relationship to a PR or commit, repeatable")
+    exclude_parser = commands.add_parser(
+        "exclude", help="hide a public record or review candidate while retaining its curation")
+    exclude_parser.add_argument("target", help="owner/repo#issue, !PR, @full-sha, or a GitHub link")
+    exclude_parser.add_argument("--undo", action="store_true", help="remove the explicit exclusion")
+    today_parser = commands.add_parser("today", help="show eligible changes recorded for a UTC date without syncing")
+    today_parser.add_argument("--date", metavar="YYYY-MM-DD", help="select a UTC date (default: today)")
+    review_parser = commands.add_parser("review", help="show suggested links awaiting curation")
+    review_parser.add_argument("--all", action="store_true", help="also list all uncurated public IDs")
+    for name, description in [("sync", "refresh GitHub facts and render the journal"),
+                              ("build", "rebuild Markdown offline"),
+                              ("check", "validate records and generated README offline")]:
+        command_parser = commands.add_parser(name, help=description)
+        if name == "sync":
+            command_parser.add_argument("--changes-only", action="store_true", help="print only records added or removed")
     try:
         run(parser.parse_args(argv))
         return 0

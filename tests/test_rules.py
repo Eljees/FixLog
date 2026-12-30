@@ -1,6 +1,6 @@
 import unittest
 
-from fixlog.model import status
+from fixlog.model import label_and_date
 
 
 class Rules(unittest.TestCase):
@@ -15,7 +15,7 @@ class Rules(unittest.TestCase):
                                           "date": "2026-01-02", "sha": "a" * 40}}}
 
     def answer(self):
-        return status(self.entry, self.state)[0]
+        return label_and_date(self.entry, self.state)[0]
 
     def test_other_authors_merge(self):
         self.state["items"][self.pr]["own"] = False
@@ -51,4 +51,4 @@ class Rules(unittest.TestCase):
         commit = "example/app@" + "b"*40
         self.entry["implementations"].append({"ref": commit, "relation": "full"})
         self.state["items"][commit] = {"own": True, "state": "default", "date": "2026-01-01", "sha": "b"*40}
-        self.assertEqual(status(self.entry, self.state), ("Merged", "2026-01-02"))
+        self.assertEqual(label_and_date(self.entry, self.state), ("Merged", "2026-01-02"))
