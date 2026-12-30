@@ -8,7 +8,7 @@ import shlex
 import sys
 import tempfile
 
-from .curation import RELATIONS, edit
+from .curation import RELATIONS, add_or_change_entry, change_exclusions
 from .github import GitHub, collect
 from .model import (Problem, checked_tests, configuration, day, entry_refs, journal_entries, need, need_snapshot_for,
                     normalize_github_login, normalize_repository_name, qualifying_changes, ref_parts, review_suggestions,
@@ -178,18 +178,26 @@ def today(log, args):
     print(date_view(log.config, log.saved_snapshot(), args.date or utc_today()))
 
 
-def add_or_exclude(log, args):
+def add(log, args):
     with writer(log.root):
-        snapshot = log.saved_snapshot() if getattr(args, "test", None) else None
-        updated = edit(log.config, args, snapshot)
-        log.need_unchanged_files()
-        if updated != log.config:
-            # A setting that only the workflow file holds stays out of fixlog.json.
-            names_in_file = {"version", "entries", "exclude", *(log.fixlog_json or {})}
-            replace_file(log.root/FIXLOG_JSON,
-                         encode({name: value for name, value in updated.items() if name in names_in_file}))
-    print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal." if updated != log.config
-          else "No curation change.")
+        snapshot = log.saved_snapshot() if args.test else None
+        save_curation(log, add_or_change_entry(log.config, args, snapshot))
+
+
+def exclude(log, args):
+    with writer(log.root):
+        save_curation(log, change_exclusions(log.config, args))
+
+
+def save_curation(log, config):
+    log.need_unchanged_files()
+    if config == log.config:
+        print("No curation change.")
+        return
+    # A setting that only the workflow file holds stays out of fixlog.json.
+    names_in_file = {"version", "entries", "exclude", *(log.fixlog_json or {})}
+    replace_file(log.root/FIXLOG_JSON, encode({name: value for name, value in config.items() if name in names_in_file}))
+    print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal.")
 
 
 def review(log, args):
@@ -281,8 +289,7 @@ def print_changes(records, snapshot, changes_only):
         print(f"No longer counted: {url(issue_or_change)}")
 
 
-COMMANDS = {"add": add_or_exclude, "exclude": add_or_exclude, "today": today, "review": review, "check": check,
-            "build": build, "sync": sync}
+COMMANDS = {"add": add, "exclude": exclude, "today": today, "review": review, "check": check, "build": build, "sync": sync}
 
 
 def run(args):

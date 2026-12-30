@@ -19,65 +19,67 @@ def target(value, repositories, kinds="#!@"):
     return scoped(value, repositories, kinds)
 
 
-def edit(original, args, state=None):
-    """Return a validated configuration with only explicitly requested edits."""
-    result = deepcopy(original)
-    repos = result["repositories"]
-    key = target(args.target, repos)
-    excluded = result["exclude"]
-    if args.command == "exclude":
-        if args.undo and key in excluded:
-            excluded.remove(key)
-        elif not args.undo and key not in excluded:
-            excluded.append(key)
-            excluded.sort()
-        return configuration(result)
+def change_exclusions(config, args):
+    """The settings with the named issue or change excluded, or with its exclusion undone."""
+    config = deepcopy(config)
+    ref, excluded_refs = target(args.target, config["repositories"]), config["exclude"]
+    if args.undo and ref in excluded_refs:
+        excluded_refs.remove(ref)
+    elif not args.undo and ref not in excluded_refs:
+        excluded_refs.append(ref)
+        excluded_refs.sort()
+    return configuration(config)
 
-    need(key not in excluded, "Restore the excluded subject with 'fixlog exclude TARGET --undo' before editing it.")
-    field = "issue" if ref_parts(key)[1] == "#" else "change"
-    entry = next((e for e in result["entries"] if e.get(field) == key), None)
+
+def add_or_change_entry(config, args, snapshot):
+    """The settings with what the command says about one issue or change. Only --test needs a snapshot."""
+    config = deepcopy(config)
+    key = target(args.target, config["repositories"])
+    need(key not in config["exclude"],
+         "Restore the excluded subject with 'fixlog exclude TARGET --undo' before editing it.")
+    entry = next((entry for entry in config["entries"] if subject(entry) == key), None)
     if entry is None:
-        observed = next((e for e in journal_entries(result, state) if subject(e) == key), None) if state else None
-        need(args.title is not None or observed is not None, "A new entry needs an explicit --title.")
-        entry = {field: key, "title": args.title if args.title is not None else observed["title"], "implementations": []}
-        result["entries"].append(entry)
-    for pref in DETAILS:
-        value = getattr(args, pref)
-        if value is not None:
-            entry[pref] = value
+        shown_entries = journal_entries(config, snapshot) if snapshot else ()
+        shown_title = next((shown["title"] for shown in shown_entries if subject(shown) == key), None)
+        title = args.title if args.title is not None else shown_title
+        need(title is not None, "A new entry needs an explicit --title.")
+        entry = {"issue" if ref_parts(key)[1] == "#" else "change": key, "title": title, "implementations": []}
+        config["entries"].append(entry)
+    for name in DETAILS:
+        if getattr(args, name) is not None:
+            entry[name] = getattr(args, name)
     requested_relations = {}
     for relation in RELATIONS:
         for value in getattr(args, relation):
-            change = target(value, repos, "!@")
-            need(change not in requested_relations or requested_relations[change] == relation,
+            change = target(value, config["repositories"], "!@")
+            need(requested_relations.setdefault(change, relation) == relation,
                  "Conflicting implementation relationships in one command.")
-            requested_relations[change] = relation
-    existing_links = {row["ref"]: row for row in entry["implementations"]}
-    new_links = []
+    links = {link["ref"]: link for link in entry["implementations"]}
     for change, relation in requested_relations.items():
-        if change in existing_links:
-            existing_links[change]["relation"] = relation
-        else:
-            new_links.append({"ref": change, "relation": relation})
-    if new_links:
-        entry["implementations"] = sorted(entry["implementations"] + new_links, key=lambda row: row["ref"])
+        links.setdefault(change, {"ref": change})["relation"] = relation
+    if len(links) > len(entry["implementations"]):
+        entry["implementations"] = [links[change] for change in sorted(links)]
     if args.test:
-        test_paths = {test_path(value) for value in args.test}
-        journal_entry = next(e for e in journal_entries(result, state) if subject(e) == key)
-        revision_by_credited_change = {ref: row["sha"] for ref, row in qualifying_changes(journal_entry, state)}
-        eligible_changes = [ref for ref in revision_by_credited_change
-                            if len(revision_by_credited_change) == 1 or ref in requested_relations]
-        need(len(eligible_changes) == 1,
-             "Name the one credited change this test belongs to in the same command, "
-             "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
-        tested_change = eligible_changes[0]
-        test_source = {"change": tested_change, "revision": revision_by_credited_change[tested_change]}
-        existing_test_source = entry.get("test_source", test_source)
-        need(existing_test_source == test_source
-             or revision_by_credited_change.get(existing_test_source["change"]) != existing_test_source["revision"],
-             f"This record already links tests for {existing_test_source['change']}; it can hold tests for one change.")
-        if entry.get("test_source") == test_source:
-            test_paths.update(entry["tests"])
-        entry["tests"] = sorted(test_paths)
-        entry["test_source"] = test_source
-    return configuration(result)
+        shown_entry = next(shown for shown in journal_entries(config, snapshot) if subject(shown) == key)
+        link_tests(entry, {test_path(value) for value in args.test}, requested_relations,
+                   dict(qualifying_changes(shown_entry, snapshot)))
+    return configuration(config)
+
+
+def link_tests(entry, test_paths, requested_changes, credited_changes):
+    """Add test paths to an entry, at the revision of the one credited change that they belong to."""
+    eligible_changes = [change for change in credited_changes
+                        if len(credited_changes) == 1 or change in requested_changes]
+    need(len(eligible_changes) == 1,
+         "Name the one credited change this test belongs to in the same command, "
+         "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
+    change, = eligible_changes
+    test_source = {"change": change, "revision": credited_changes[change]["sha"]}
+    existing_test_source = entry.get("test_source", test_source)
+    change_already_tested = existing_test_source["change"]
+    need(existing_test_source == test_source or change_already_tested not in credited_changes
+         or credited_changes[change_already_tested]["sha"] != existing_test_source["revision"],
+         f"This record already links tests for {change_already_tested}; it can hold tests for one change.")
+    if entry.get("test_source") == test_source:
+        test_paths = test_paths.union(entry["tests"])
+    entry["tests"], entry["test_source"] = sorted(test_paths), test_source
