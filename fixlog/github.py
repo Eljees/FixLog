@@ -291,7 +291,7 @@ def collect(api, config, previous=None):
     user = config["user"]
     previous = previous or {}
     uid = profile_id(api, user)
-    need(previous.get("user_id", uid) == uid, "Profile login now identifies a different account; previous history was not replaced.")
+    need(not previous or previous["user_id"] == uid, "Profile login now identifies a different account; previous history was not replaced.")
     sources = config["repositories"]
     excluded = set(config["exclude"])
     refs_in_entries = set()
@@ -339,8 +339,7 @@ def collect(api, config, previous=None):
              "Repository identity changed; review before replacing history.")
         next_state["repos"][repository] = {name: repository_facts[name] for name in ("id", "fork")}
     # Earlier discoveries are historical candidates, not claims of present integration.
-    if previous.get("user_id") == uid:
-        found_refs.update(previous.get("candidates", []))
+    found_refs.update(previous.get("candidates", []))
     next_state["candidates"] = sorted(ref for ref in found_refs - excluded if ref_parts(ref)[0] in metadata)
     tips, observed = {}, {}
 

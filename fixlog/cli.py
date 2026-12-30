@@ -10,8 +10,9 @@ import tempfile
 
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
-from .model import (Problem, checked_tests, configuration, day, journal_entries, need, normalize_github_login,
-                    normalize_repository_name, qualifying_changes, ref_parts, review_suggestions, subject, url, validate_state)
+from .model import (Problem, checked_tests, configuration, day, journal_entries, need, need_snapshot_for,
+                    normalize_github_login, normalize_repository_name, qualifying_changes, ref_parts, review_suggestions,
+                    subject, url, validate_snapshot)
 from .render import MARK, render
 from .workflow_settings import settings_in_force
 
@@ -145,7 +146,8 @@ def run(args, api=None):
 
     def saved_snapshot():
         need(records is not None, "No records yet; run fixlog sync first.")
-        return validate_state(c, records)
+        need_snapshot_for(c, records)
+        return records
 
     def need_unchanged_files():
         need((bytes_or_none(config_path), bytes_or_none(state_path)) == (fixlog_json_bytes, records_bytes),
@@ -212,9 +214,7 @@ def run(args, api=None):
              "Refusing to overwrite an existing, non-generated README.")
         if args.command == "sync":
             if records is not None:
-                need(isinstance(records, dict) and isinstance(records.get("repos"), dict), "Unrecognized previous snapshot.")
-                old_config = dict(c, repositories=list(records["repos"]), user=records.get("user"))
-                validate_state(old_config, records, allow_unpinned=True)
+                validate_snapshot(records)
                 need(records["user"] == c["user"], "Profile user changed; initialize a separate history.")
             state = collect(api or GitHub(), c, records)
             state["counted"] = sorted(subject(e) for e in journal_entries(c, state)
@@ -222,7 +222,7 @@ def run(args, api=None):
             state["checked"] = utc_today()
             if workflow_record:
                 state["workflow"] = workflow_record
-            validate_state(c, state)
+            validate_snapshot(state)
             if (records is not None and records.get("checked", "")[:7] == state["checked"][:7]
                     and snapshot_facts_to_compare(records, not args.changes_only)
                     == snapshot_facts_to_compare(state, not args.changes_only)):

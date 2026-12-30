@@ -225,6 +225,22 @@ class Closure(unittest.TestCase):
             self.cli("sync")
         self.assertIn(REPO+"#9", json.loads(self.outputs()[0])["candidates"])
 
+    def test_the_first_default_tip_of_a_project_is_saved_by_itself(self):
+        self.api.issues[4].update(state="open", state_reason=None, closed_at=None)
+        with patch("fixlog.cli.utc_today", return_value="2026-02-02"):
+            self.cli("sync", "--changes-only")
+        first = json.loads(self.outputs()[0])
+        self.assertNotIn("default_tip", first["repos"][REPO])
+        # Someone else's commit closes the issue, so FixLog looks at the change that names it, and credits nothing.
+        self.api.issues[4].update(state="closed", state_reason="completed", closed_at=DATE)
+        self.api.events = [self.api.event(sha="c"*40)]
+        with patch("fixlog.cli.utc_today", return_value="2026-02-03"):
+            self.cli("sync", "--changes-only")
+        second = json.loads(self.outputs()[0])
+        self.assertEqual(second["repos"][REPO].pop("default_tip"), self.api.tip)
+        self.assertEqual((first.pop("checked"), second.pop("checked")), ("2026-02-02", "2026-02-03"))
+        self.assertEqual(first, second)
+
     def test_recorded_fixes_do_not_use_up_the_limit_on_new_links(self):
         with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
             self.assertIn("narrow 'since'", self.cli("sync", rc=2))
@@ -247,18 +263,6 @@ class Closure(unittest.TestCase):
         self.assertIn("earlier membership was not saved", result)
         self.assertNotIn("Added:", result)
         self.assertNotIn("starting list", self.cli("sync"))
-
-    def test_an_old_snapshot_without_account_ids_does_not_pass_on_its_candidates(self):
-        self.cli("sync")
-        records_path = self.root/"data"/"records.json"
-        records = json.loads(records_path.read_bytes())
-        del records["user_id"]
-        for facts in records["items"].values():
-            del facts["author_id"]
-        records["candidates"].append(REPO+"#77")
-        records_path.write_text(json.dumps(records))
-        self.cli("sync")
-        self.assertNotIn(REPO+"#77", self.cli("review", "--all"))
 
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]

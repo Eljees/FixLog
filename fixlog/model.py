@@ -269,15 +269,14 @@ STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", 
           "@": {"default", "other"}}
 
 
-def validate_state(c, s, *, allow_unpinned=False):
-    keys(s, ("version", "user", "repos", "items", "candidates"), ("verified", "user_id", "auto", "suggestions", "checked", "counted", "workflow"))
+def validate_snapshot(s):
+    """Check saved or newly read records on their own; need_snapshot_for compares them with the settings."""
+    keys(s, ("version", "user", "user_id", "repos", "items", "candidates"),
+         ("verified", "auto", "suggestions", "checked", "counted", "workflow"))
     need("checked" not in s or day(s["checked"]), "Invalid recorded check date.")
-    uid = s.get("user_id")
-    need((allow_unpinned and uid is None) or (type(uid) is int and uid > 0), "Missing numeric account identity; run sync.")
-    need(type(s["version"]) is int and s["version"] == 1 and s["user"] == c["user"], "Snapshot belongs to another configuration.")
-    need(isinstance(s["repos"], dict) and all(is_tracked(r, c["repositories"]) for r in s["repos"])
-         and all(source in s["repos"] or wildcard_owner(source) for source in c["repositories"]),
-         "Repository selection changed: sync before building.")
+    need(type(s["user_id"]) is int and s["user_id"] > 0, "Invalid numeric account identity in the records.")
+    need(type(s["version"]) is int and s["version"] == 1 and login(s["user"]), "Unrecognized snapshot version or user.")
+    need(isinstance(s["repos"], dict) and all(repo(r) for r in s["repos"]), "Invalid public repository facts.")
     for meta in s["repos"].values():
         keys(meta, ("id", "fork"), ("default_tip",))
         if "default_tip" in meta:
@@ -288,17 +287,15 @@ def validate_state(c, s, *, allow_unpinned=False):
     for key, row in s["items"].items():
         scoped(key, s["repos"])
         _, kind, ident = ref_parts(key)
-        keys(row, ("own", "state", "date"), ("sha", "author_id"))
-        if not allow_unpinned or "author_id" in row:
-            aid = row.get("author_id")
-            need("author_id" in row and (aid is None or type(aid) is int and aid > 0)
-                 and row["own"] is (aid is not None and aid == uid),
-                 "Recorded account attribution does not match the author's identity.")
+        keys(row, ("own", "author_id", "state", "date"), ("sha",))
+        aid = row["author_id"]
+        need((aid is None or type(aid) is int and aid > 0) and row["own"] is (aid == s["user_id"]),
+             "Recorded account attribution does not match the author's identity.")
         need(type(row["own"]) is bool and row["state"] in STATES[kind] and day(row["date"]), "Invalid artifact facts.")
         need("sha" not in row or isinstance(row["sha"], str) and SHA.fullmatch(row["sha"]), "Invalid revision.")
         need(kind != "@" or row.get("sha") == ident, "Commit identity mismatch.")
-        if not allow_unpinned and row["state"] in ("merged-default", "merged-not-contained", "default", "other"):
-            need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch comparison; run sync.")
+        if row["state"] in ("merged-default", "merged-not-contained", "default", "other"):
+            need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch tip in the records.")
         revision_expected = kind == "@" or (kind == "!" and row["state"].startswith("merged-"))
         need(("sha" in row) == revision_expected, "Unexpected or missing implementation revision in saved record.")
     need(isinstance(s["candidates"], list) and len(s["candidates"]) == len(set(s["candidates"]))
@@ -312,12 +309,12 @@ def validate_state(c, s, *, allow_unpinned=False):
     suggestions = s.get("suggestions", [])
     need(isinstance(auto, dict) and isinstance(suggestions, list), "Malformed discovery records.")
     for issue, evidence in auto.items():
-        repo, _, _ = ref_parts(scoped(issue, s["repos"], "#"))
+        repository, _, _ = ref_parts(scoped(issue, s["repos"], "#"))
         reported = isinstance(evidence, dict) and "comment_id" in evidence
         keys(evidence, ("ref", "revision", "event_id", "comment_id" if reported else "bug_label"))
         change = scoped(evidence["ref"], s["repos"], "!" if reported else "!@")
         row, issue_row = s["items"].get(change, {}), s["items"].get(issue, {})
-        need(ref_parts(change)[0] == repo and not s["repos"][repo]["fork"]
+        need(ref_parts(change)[0] == repository and not s["repos"][repository]["fork"]
              and row.get("own") is True and row.get("state") in ("merged-default", "default")
              and issue_row.get("state") == "closed"
              and isinstance(evidence["revision"], str) and row.get("sha") == evidence["revision"]
@@ -337,7 +334,15 @@ def validate_state(c, s, *, allow_unpinned=False):
         pair = (row["issue"], ref)
         need(pair not in seen, "Duplicate review link suggestion.")
         seen.add(pair)
-    return s
+
+
+def need_snapshot_for(config, snapshot):
+    """Check the records, and that they belong to the user and the repositories in the settings."""
+    validate_snapshot(snapshot)
+    need(snapshot["user"] == config["user"], "Snapshot belongs to another configuration.")
+    need(all(is_tracked(r, config["repositories"]) for r in snapshot["repos"])
+         and all(source in snapshot["repos"] or wildcard_owner(source) for source in config["repositories"]),
+         "Repository selection changed: sync before building.")
 
 
 CURRENT_CREDIT = 7

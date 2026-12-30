@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from fixlog.cli import main
-from fixlog.model import configuration, validate_state
+from fixlog.model import configuration, need_snapshot_for
 from fixlog.render import render
 
 REPO, FORK = "octo/project", "octo/fork"
@@ -107,7 +107,8 @@ class Today(unittest.TestCase):
 
     def test_dashboard_counts_each_eligible_record_once_at_its_latest_date(self):
         c = configuration(json.loads((self.root/"fixlog.json").read_bytes()))
-        state = validate_state(c, self.state)
+        state = self.state
+        need_snapshot_for(c, state)
         c["entries"][0]["title"] += " | literal"
         doc = render(c, state)
         self.assertNotIn("Monthly activity", doc)
