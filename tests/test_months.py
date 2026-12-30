@@ -92,6 +92,14 @@ class Months(unittest.TestCase):
             self.readme(),
         )
 
+    def test_an_entry_without_a_finished_fix_is_listed_but_not_counted(self):
+        self.github.add_issue(COMPASS, 6, by="octo", at="2026-03-02T12:00:00Z")
+        entry = {"issue": f"{COMPASS}#6", "title": "The lid is loose", "implementations": []}
+        self.sync(months=1, entries=[entry])
+        self.assertEqual(self.listed_issues(), [5, 6])
+        self.assertIn("has **1 recorded fix** since 2026-03-01", self.readme())
+        self.assertIn("and 5 in all.", self.readme())
+
     def test_without_the_setting_every_fix_is_listed(self):
         self.sync()
         self.assertEqual(self.listed_issues(), [1, 2, 3, 4, 5])

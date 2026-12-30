@@ -169,6 +169,10 @@ class IssueTitles(unittest.TestCase):
         self.assertIn(f"fixlog add '{COMPASS}#5'", self.cli("review"))
         self.assertNotIn("DO-NOT-EXPORT", self.cli("review") + self.readme())
         self.assertNotIn(b"DO-NOT-EXPORT", self.outputs()[0])
+        self.assertIn(
+            "A new entry needs an explicit --title.",
+            self.cli("add", f"{COMPASS}#5", "--full", f"{COMPASS}!6", rc=2),
+        )
 
     def test_records_with_an_unprintable_title_are_refused(self):
         self.sync("The needle points south", issue_titles=True)
