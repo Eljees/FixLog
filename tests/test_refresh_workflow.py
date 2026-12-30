@@ -13,7 +13,6 @@ import unittest
 from fixlog.workflow_settings import SETTING_PARSERS
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github/workflows/sync.yml"
 CALLABLE_WORKFLOW = ROOT / ".github/workflows/fixlog.yml"
 
 
@@ -161,12 +160,6 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
     def test_the_callable_workflow_runs_the_version_that_the_log_names(self):
         self.assertIn("repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}\n",
                       CALLABLE_WORKFLOW.read_text())
-
-    def test_refresh_push_paths_cover_source_but_not_generated_outputs(self):
-        paths_list = re.search(r"(?m)^    paths:\n((?:^      - [^\n]+\n)+)", WORKFLOW.read_text())
-        self.assertIsNotNone(paths_list)
-        paths = [item.strip("'\"") for item in re.findall(r"(?m)^      - ([^\n]+)", paths_list[1])]
-        self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml", "publish.sh"])
 
     def test_current_noop_does_not_create_a_commit(self):
         self.assert_ok(self.check_checkout())

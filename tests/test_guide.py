@@ -1,4 +1,4 @@
-"""The setup that GUIDE.md asks people to paste has to work as printed."""
+"""What README.md and GUIDE.md ask people to paste has to work as printed, and their links have to lead somewhere."""
 import re
 import textwrap
 import unittest
@@ -7,23 +7,35 @@ from pathlib import Path
 from fixlog.model import validated_config
 from fixlog.workflow_settings import SETTING_PARSERS
 
-GUIDE = (Path(__file__).resolve().parents[1] / "GUIDE.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+README, GUIDE = [(ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "GUIDE.md")]
 
 
-def code_blocks(language):
-    """The guide's code blocks in this language, without the indentation of the list they stand in."""
-    return [textwrap.dedent(block) for block in re.findall(rf"(?ms)^ *```{language}\n(.*?)^ *```$", GUIDE)]
+def code_blocks(language, markdown):
+    """The code blocks in this language, without the indentation of the list they stand in."""
+    return [textwrap.dedent(block) for block in re.findall(rf"(?ms)^ *```{language}\n(.*?)^ *```$", markdown)]
+
+
+def heading_anchors(markdown):
+    """The anchors that GitHub gives to the headings."""
+    text = re.sub(r"(?ms)^ *```.*?^ *```$", "", markdown)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in re.findall(r"(?m)^#+ (.+)$", text)}
 
 
 class Guide(unittest.TestCase):
     def setUp(self):
-        self.whole_workflow, self.job_with_own_steps = code_blocks("yaml")
+        [self.whole_workflow] = code_blocks("yaml", README)
+        [self.job_with_own_steps] = code_blocks("yaml", GUIDE)
 
     def test_the_workflow_is_one_short_file_that_only_calls_fixlog(self):
         self.assertLessEqual(len(self.whole_workflow.splitlines()), 20)
         self.assertIn("permissions:\n  contents: write\n", self.whole_workflow)
         self.assertRegex(self.whole_workflow, r"    uses: jguida941/FixLog/\.github/workflows/fixlog\.yml@[0-9a-f]{40}\n    with:\n")
         self.assertNotIn("steps:", self.whole_workflow)
+
+    def test_the_workflow_runs_after_a_changed_setting_but_not_after_its_own_commit(self):
+        [paths] = re.findall(r"(?m)^    paths: \[(.+)\]$", self.whole_workflow)
+        self.assertEqual(paths.split(", "), ["fixlog.json", ".github/workflows/fixlog.yml"])
 
     def test_the_workflow_shows_every_setting_with_a_value_that_works(self):
         shown_values = dict(re.findall(r"(?m)^      (?:# )?(\w+): (.+)$", self.whole_workflow))
@@ -39,8 +51,20 @@ class Guide(unittest.TestCase):
         self.assertRegex(self.job_with_own_steps, r"uses: jguida941/FixLog@[0-9a-f]{40}\n +with:\n +commit: true\n")
 
     def test_the_workflows_and_the_command_use_the_same_revision(self):
-        revisions = re.findall(r"jguida941/FixLog\S*@([0-9a-f]{40})", GUIDE)
+        revisions = re.findall(r"jguida941/FixLog\S*@([0-9a-f]{40})", README + GUIDE)
         self.assertEqual((len(revisions), len(set(revisions))), (3, 1))
+
+    def test_links_between_the_two_files_lead_to_a_heading(self):
+        links = re.findall(r"\]\((README\.md|GUIDE\.md)#([^)]+)\)", README + GUIDE)
+        self.assertGreater(len(links), 6)
+        anchors = {"README.md": heading_anchors(README), "GUIDE.md": heading_anchors(GUIDE)}
+        for file, anchor in links:
+            with self.subTest(file=file, anchor=anchor):
+                self.assertIn(anchor, anchors[file])
+
+    def test_the_example_table_has_the_columns_that_fixlog_writes(self):
+        [columns] = re.findall(r"(?m)^\| Date \|.+\n\| --- .+\n", README)
+        self.assertIn(columns, (ROOT / "tests/example_log/README.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
