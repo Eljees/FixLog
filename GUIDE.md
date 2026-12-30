@@ -4,7 +4,18 @@
 
 ## Change a setting
 
-Edit the values under `with:` in `.github/workflows/fixlog.yml` and commit. To use one of the lines that start with `#`, remove the `# ` and type your own value. All of them are optional. If no value is left, delete the `with:` line too, because GitHub refuses an empty one.
+The settings stand under `with:` in your log's `.github/workflows/fixlog.yml`. All of them are optional, so add only the ones you need, with your own values, and commit. If none is left, delete the `with:` line too, because GitHub refuses an empty one. With every setting, this part of the file looks like this:
+
+```yaml
+    with:
+      repositories: your-login/*, another-owner/project
+      bug_labels: bug
+      months: 12
+      issue_titles: true
+      layout: list
+      since: 2026-01-31
+      user: your-login
+```
 
 | Setting | What to type | If you leave it out |
 |---|---|---|
@@ -35,7 +46,7 @@ You only need this to link a test, add a fix by hand or look through suggestions
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
 . "$HOME/.venvs/fixlog/bin/activate"
-python -m pip install 'git+https://github.com/jguida941/FixLog.git@492280f954b1699e8c64fe8f523a7af086d6d940'
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@feee2f9ceb1657587de1ebdb78f6280a6c9a6af2'
 ```
 
 Run the commands in a clone of your log, after the first run on GitHub. The records hold the settings that the run used, so `fixlog sync` and `fixlog check` on your computer use the same ones. After you change the workflow file, push it, let GitHub run it and pull the result; until then the commands stop and say so. `fixlog add` and `fixlog exclude` keep your own entries in `fixlog.json` and create it if needed.
@@ -54,7 +65,7 @@ jobs:
     concurrency: fixlog-public-history
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: jguida941/FixLog@492280f954b1699e8c64fe8f523a7af086d6d940
+      - uses: jguida941/FixLog@feee2f9ceb1657587de1ebdb78f6280a6c9a6af2
         with:
           commit: true
 ```
@@ -169,7 +180,7 @@ A linked test points to source; it does not replace a statement by another perso
 
 ## Scheduled updates
 
-The workflow runs daily at **08:37 UTC**, when `fixlog.json` or the workflow changes on the default branch, and on demand with **Run workflow** in GitHub Actions. To change the time, edit the `cron` line. A generated-only push cannot start another refresh.
+The workflow runs daily at **8 PM New York time**, when `fixlog.json` or the workflow changes on the default branch, and on demand with **Run workflow** in GitHub Actions. To change the time, edit the `cron` line, where `'0 20 * * *'` means 20:00, and type your own time zone after `timezone:`, such as `"Europe/Berlin"`. Without a `timezone` line, GitHub reads the time as UTC. A scheduled run can start late when GitHub is busy, such as at the start of an hour. A generated-only push cannot start another refresh.
 
 Before it commits, FixLog checks that it runs on the newest commit of the default branch, syncs, checks the results, checks the branch again, and then commits only changed generated files. A no-change result means the checkout was current at that second look. If the branch moved in the meantime, nothing is published: use **Run workflow** on the current default branch instead of rerunning the old event. In a job of your own, the action without `commit: true` leaves the files in the workspace, and its `summary` output lists records added or removed. The workflow's own token is used for public API reads and for the push, so there is nothing to create or store. It can only write to the repository that the workflow is in, which is why the schedule lives in your log and not in FixLog. Branch rules may require a separately approved way to publish.
 
