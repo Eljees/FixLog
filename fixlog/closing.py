@@ -28,6 +28,31 @@ PARTIAL_REPORT = re.compile(
     r"not (?:fully )?(?:fixed|resolved)|pending verification|still fails)\b", re.IGNORECASE,
 )
 
+MISSING = object()
+COMMIT_FIELD_TYPES = {"commit_id": (str, None), "commit_url": (str, None)}
+# The timeline events that a credit can rest on, and the types of the fields read from them. As in GitHub's API
+# description, None stands for a field that may be null and MISSING for one that may be left out.
+EVENT_FIELD_TYPES = {
+    "closed": {**COMMIT_FIELD_TYPES, "actor": ({"id": int}, None)},
+    "reopened": {},
+    "referenced": COMMIT_FIELD_TYPES,
+    "commented": {"id": int, "user": ({"id": int, "type": str}, None), "author_association": str, "html_url": str,
+                  "issue_url": str, "body": (str, None, MISSING)},
+    "cross-referenced": {"source": {"issue": (
+        {"html_url": str, "pull_request": ({"html_url": (str, None)}, None, MISSING),
+         "repository": ({"id": int}, None, MISSING)}, None, MISSING)}},
+}
+
+
+def has_type(value, expected):
+    """Whether a value from GitHub has the expected type: one of several in a tuple, or an object with typed fields."""
+    if isinstance(expected, tuple):
+        return any(has_type(value, alternative) for alternative in expected)
+    if isinstance(expected, dict):
+        return isinstance(value, dict) and all(
+            has_type(value.get(field, MISSING), field_type) for field, field_type in expected.items())
+    return value is expected if expected in (None, MISSING) else type(value) is expected
+
 
 def searchable_text(text):
     """A text from GitHub, or nothing if it is missing or too long to search."""
@@ -62,7 +87,8 @@ def mentioned_issues(ref, text):
 def issue_timeline(api, issue):
     """The issue's latest close with its time, the times of the earlier state changes, and the other events.
 
-    The close is None unless it is the issue's one latest state change.
+    The close is None unless it is the issue's one latest state change. An event with a name that FixLog doesn't know is
+    skipped, because GitHub adds new ones. A malformed event is an error: skipped, it would take a saved credit away.
     """
     repository, _, number = ref_parts(issue)
     state_changes, other_events = {}, []
@@ -74,12 +100,14 @@ def issue_timeline(api, issue):
         for event in page_of_events:
             need(isinstance(event, dict), "Invalid issue timeline item.")
             event_name = event.get("event")
+            need(isinstance(event_name, str) and event_name and has_type(event, EVENT_FIELD_TYPES.get(event_name, {})),
+                 "Malformed event in an issue timeline; history was not replaced.")
             if event_name in ("closed", "reopened"):
                 event_id = event.get("id")
                 need(type(event_id) is int and event_id > 0 and event_id not in state_changes,
                      "Ambiguous issue timeline; history was not replaced.")
                 state_changes[event_id] = utc_moment(event.get("created_at")), event
-            elif event_name in ("commented", "referenced", "cross-referenced"):
+            elif event_name in EVENT_FIELD_TYPES:
                 other_events.append(event)
         if not has_next_page:
             break

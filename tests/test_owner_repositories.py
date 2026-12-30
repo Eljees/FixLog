@@ -137,6 +137,51 @@ class OwnerRepositories(unittest.TestCase):
                 self.assertIn("author identity", self.cli("sync", rc=2))
                 self.assertEqual(self.outputs(), before)
 
+    def test_a_malformed_close_reason_or_event_name_stops_the_sync_and_keeps_the_saved_fix(self):
+        self.github.add_issue("octo/compass", 7, by="friend")
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.cli("sync")
+        before = self.outputs()
+        self.assertIn("octo/compass#7", self.credited_changes())
+        issue = self.github.issues["octo/compass", 7]
+        closing_event = issue["timeline"][0]
+        not_a_word = (False, True, 0, 5, "", [], ["completed"], {}, {"name": "completed"})
+        for answer, field, malformed in (
+                (issue, "state_reason", not_a_word), (closing_event, "event", (None, *not_a_word))):
+            for value in malformed:
+                with self.subTest(field=field, value=value), patch.dict(answer, {field: value}):
+                    self.assertIn("Malformed", self.cli("sync", rc=2))
+                    self.assertEqual(self.outputs(), before)
+        with self.subTest("an event without a name"), patch.dict(closing_event):
+            del closing_event["event"]
+            self.assertIn("Malformed", self.cli("sync", rc=2))
+            self.assertEqual(self.outputs(), before)
+
+    def test_a_valid_answer_that_does_not_support_a_fix_ends_its_credit_without_stopping_the_sync(self):
+        self.github.add_issue("octo/compass", 7, by="friend")
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        issue = self.github.issues["octo/compass", 7]
+        reopening = {"event": "reopened", "id": self.github.new_id(), "created_at": "2026-01-11T12:00:00Z"}
+        for changed_fields in (
+                {"state_reason": None}, {"state_reason": "not_planned"}, {"state_reason": "duplicate"},
+                {"state_reason": "a reason that GitHub adds later"},
+                {"state": "open", "state_reason": "reopened", "closed_at": None,
+                 "timeline": [*issue["timeline"], reopening]}):
+            with self.subTest(changed_fields):
+                self.cli("sync")
+                self.assertIn("octo/compass#7", self.credited_changes())
+                with patch.dict(issue, changed_fields):
+                    self.assertIn("No longer counted: https://github.com/octo/compass/issues/7", self.cli("sync"))
+                self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
+
+    def test_an_event_that_fixlog_does_not_know_changes_nothing(self):
+        self.cli("sync")
+        before = self.outputs()
+        self.github.issues["octo/compass", 4]["timeline"].append(
+            {"event": "an event that GitHub adds later", "source": 5})
+        self.cli("sync")
+        self.assertEqual(self.outputs(), before)
+
     def test_a_failed_read_stops_the_sync_instead_of_dropping_a_fix(self):
         self.cli("sync")
         before = self.outputs()

@@ -269,15 +269,16 @@ def label_names(issue_answer):
 
 
 def issue_facts(answer, number):
-    state = answer.get("state")
+    """What GitHub says about an issue. Its state reason may be null, or a new word that GitHub adds to its list."""
+    state, state_reason = answer.get("state"), answer.get("state_reason")
     need(answer.get("number") == number and "pull_request" not in answer and state in ("open", "closed"),
          "Wrong issue identity or state.")
-    if state == "open" and answer.get("state_reason") == "reopened":
+    need(state_reason is None or isinstance(state_reason, str) and state_reason, "Malformed state reason of an issue.")
+    if state == "open" and state_reason == "reopened":
         state = "reopened"
     date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
     return {"state": state, "date": date}, {
-        "reason": answer.get("state_reason"), "closed_at": answer.get("closed_at"),
-        "labels": label_names(answer)}
+        "reason": state_reason, "closed_at": answer.get("closed_at"), "labels": label_names(answer)}
 
 
 def commit_facts(api, answer, repository, sha, repository_facts, default_tips):
