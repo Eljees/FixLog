@@ -3,13 +3,14 @@
 from collections import defaultdict
 import re
 
-from .model import (MissingArtifact, Problem, REPO, SHA, bug_labels, has_fix_link, need, ref_parts, subject, url,
-                    utc_moment)
+from .model import (MissingArtifact, ON_DEFAULT_BRANCH, Problem, REPO, SHA, bug_labels, has_fix_link, need, ref_parts,
+                    subject, url, utc_moment)
 
 HINT = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
     rf"(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\b:?\s+"
-    rf"(?P<issue>(?:https://github\.com/{REPO}/issues/|(?:{REPO})?#)[1-9][0-9]*)(?![\w/-])",
+    rf"(?:https://github\.com/(?P<linked_repository>{REPO})/issues/|(?P<repository>{REPO})?#)"
+    rf"(?P<number>[1-9][0-9]*)(?![\w/-])",
     re.IGNORECASE,
 )
 
@@ -27,34 +28,24 @@ PARTIAL_REPORT = re.compile(
 )
 
 
+def searchable_text(text):
+    """A text from GitHub, or nothing if it is missing or too long to search."""
+    return text if isinstance(text, str) and len(text) <= 65536 else ""
+
+
 def referenced_issues(repo, text):
     """A PR's Refs list can suggest scoped candidates but cannot establish a fix."""
-    if not isinstance(text, str) or len(text) > 65536:
-        return set()
-    return {repo + target for group in REFS.findall(text) for target in re.findall(rf"#{NUMBER}", group)}
+    return {repo + target for group in REFS.findall(searchable_text(text)) for target in re.findall(rf"#{NUMBER}", group)}
 
 
 def hinted_issues(repo, text):
     """Recognize a small, deliberately strict subset of GitHub closing syntax."""
-    if not isinstance(text, str) or len(text) > 65536:
-        return set()
-    out = set()
-    for match in HINT.finditer(text):
-        if match["partial"]:
-            continue
-        target = match["issue"].lower()
-        prefix = f"https://github.com/{repo}/issues/"
-        if target.startswith(prefix):
-            target = "#" + target.removeprefix(prefix)
-        if target.startswith("#"):
-            target = repo + target
-        try:
-            r, kind, _ = ref_parts(target)
-        except Problem:
-            continue
-        if r == repo and kind == "#":
-            out.add(target)
-    return out
+    issues = set()
+    for match in HINT.finditer(searchable_text(text)):
+        repository = match["linked_repository"] or match["repository"] or repo
+        if not match["partial"] and repository.lower() == repo:
+            issues.add(f"{repo}#{match['number']}")
+    return issues
 
 
 def mentioned_issues(ref, text):
@@ -116,7 +107,8 @@ def closing_commit_sha(repo, latest_close, issue_closed_at):
 
 def receipt_matches(body, ref, branch, sha):
     """Recognize an explicit on-branch receipt, not arbitrary claims in discussion."""
-    if not isinstance(body, str) or len(body) > 65536 or PARTIAL_REPORT.search(body):
+    body = searchable_text(body)
+    if PARTIAL_REPORT.search(body):
         return False
     repo, _, number = ref_parts(ref)
     lines = [line for line in body.strip().splitlines() if line.strip()]
@@ -197,7 +189,7 @@ def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_a
     matching_changes = []
     for ref in changes:
         change_facts, _ = observe_change(ref)
-        if (change_facts and change_facts["own"] and change_facts["state"] in ("merged-default", "default")
+        if (change_facts and change_facts["own"] and change_facts["state"] in ON_DEFAULT_BRANCH
                 and change_facts["sha"] == closing_sha):
             matching_changes.append(ref)
     for kind in "!@":  # A pull request and its merge commit are one change: credit the pull request.

@@ -520,3 +520,4 @@ class Closure(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(hinted_issues(REPO, text), {f"{REPO}#{n}" for n in numbers})
+        self.assertEqual(hinted_issues("octo/issues", "Fixes https://github.com/Octo/Issues/issues/3"), {"octo/issues#3"})
