@@ -631,6 +631,7 @@ class Run(unittest.TestCase):
         self.assertNotIn(link, doc)
         self.assertIn(b"**Merged**", doc)
         self.assertNotIn(b"Verification attested", doc)
+        self.assertIn(f"Test links need review for {REPO}#4: tests/test_case.py#L7-L11.", self.cli("review"))
 
     def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
         self.entry.update(tests=["tests/test_case.py"], test_source={"change": REPO+"!9", "revision": SHA})
