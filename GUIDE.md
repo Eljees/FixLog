@@ -20,7 +20,7 @@ You need one file in a new repository. FixLog writes the README and the records.
      contents: write
    jobs:
      fixlog:
-       uses: jguida941/FixLog/.github/workflows/fixlog.yml@889c2e1c40c49cf63bce333b1c4b1bf77d6e1277
+       uses: jguida941/FixLog/.github/workflows/fixlog.yml@3e3d03ee92347baaaa2d5fba13c777614d0300b3
        with:
          bug_labels: bug
          # repositories: your-login/*, another-owner/project
@@ -52,7 +52,7 @@ You only need this to link a test, add a fix by hand or look through suggestions
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
 . "$HOME/.venvs/fixlog/bin/activate"
-python -m pip install 'git+https://github.com/jguida941/FixLog.git@889c2e1c40c49cf63bce333b1c4b1bf77d6e1277'
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@3e3d03ee92347baaaa2d5fba13c777614d0300b3'
 ```
 
 Run the commands in a clone of your journal, after the first run on GitHub. The records hold the settings that the run used, so `fixlog sync` and `fixlog check` on your computer use the same ones. After you change the workflow file, push it, let GitHub run it and pull the result; until then the commands stop and say so. `fixlog add` and `fixlog exclude` keep your own entries in `fixlog.json` and create it if needed.
@@ -71,7 +71,7 @@ jobs:
     concurrency: fixlog-public-history
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: jguida941/FixLog@889c2e1c40c49cf63bce333b1c4b1bf77d6e1277
+      - uses: jguida941/FixLog@3e3d03ee92347baaaa2d5fba13c777614d0300b3
         with:
           commit: true
 ```
