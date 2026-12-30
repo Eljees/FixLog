@@ -3,7 +3,7 @@
 from copy import deepcopy
 import re
 
-from .model import configuration, journal_entries, need, qualifying_changes, ref_parts, scoped, subject, test_path, test_sources
+from .model import configuration, journal_entries, need, qualifying_changes, ref_parts, scoped, subject, test_path
 
 PUBLIC_LINK = re.compile(r"https://github\.com/([^/]+/[^/]+)/(issues|pull|commit)/([^/]+)(?:/)?\Z")
 KINDS = {"issues": "#", "pull": "!", "commit": "@"}
@@ -76,17 +76,6 @@ def edit(original, args, state=None):
         need(existing_test_source == test_source
              or revision_by_credited_change.get(existing_test_source["change"]) != existing_test_source["revision"],
              f"This record already links tests for {existing_test_source['change']}; it can hold tests for one change.")
-        if "regression_tests" in entry:
-            legacy_sources = list(test_sources({"implementations": entry["implementations"],
-                                                "regression_tests": entry["regression_tests"]}))
-            other_legacy_tests = [
-                legacy_test for legacy_test, (ref, sha, path) in zip(entry["regression_tests"], legacy_sources)
-                if (ref, sha) != (tested_change, revision_by_credited_change[tested_change]) and path not in test_paths]
-            test_paths.update(path for ref, sha, path in legacy_sources
-                              if (ref, sha) == (tested_change, revision_by_credited_change[tested_change]))
-            del entry["regression_tests"]
-            if other_legacy_tests:
-                entry["regression_tests"] = other_legacy_tests
         if entry.get("test_source") == test_source:
             test_paths.update(entry["tests"])
         entry["tests"] = sorted(test_paths)

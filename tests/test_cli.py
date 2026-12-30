@@ -528,9 +528,7 @@ class Run(unittest.TestCase):
         self.assertNotIn("do-not-publish", str(raised.exception))
 
     def test_curated_test_link_uses_exact_revision_and_never_earns_verification(self):
-        self.entry["regression_tests"] = [
-            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
-        ]
+        self.entry.update(tests=["tests/test_case.py#L7-L11"], test_source={"change": REPO+"!9", "revision": SHA})
         self.save()
         self.cli("sync")
         doc = self.outputs()[1]
@@ -549,9 +547,7 @@ class Run(unittest.TestCase):
         self.assertNotIn(b"Verification attested", doc)
 
     def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
-        self.entry["regression_tests"] = [
-            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py"}
-        ]
+        self.entry.update(tests=["tests/test_case.py"], test_source={"change": REPO+"!9", "revision": SHA})
         self.save()
         path = self.root/"data"/"records.json"
         for state in ("open", "closed"):
@@ -575,15 +571,27 @@ class Run(unittest.TestCase):
     def test_invalid_source_link_cannot_change_published_files(self):
         self.cli("sync")
         before = self.outputs()
-        good = {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
-        for bad in ({"path": "https://elsewhere.example/test.py"}, {"path": "../test.py"},
-                    {"path": "/tests/test_case.py"}, {"lines": [11, 7]}, {"lines": [True, 11]},
-                    {"implementation": REPO+"!10"}, {"revision": "main"}):
-            with self.subTest(bad=bad):
-                self.entry["regression_tests"] = [dict(good, **bad)]
+        source = {"change": REPO+"!9", "revision": SHA}
+        for tests, test_source in (
+                (["https://elsewhere.example/test.py"], source), (["../test.py"], source), (["/tests/test_case.py"], source),
+                (["tests/test_case.py#L11-L7"], source), (["tests/test_case.py#L0"], source), ([], source), ([True], source),
+                (["tests/a.py", "tests/a.py"], source), (["tests/a.py"], None),
+                (["tests/a.py"], dict(source, change="other/project!9")), (["tests/a.py"], dict(source, change=REPO+"#4")),
+                (["tests/a.py"], dict(source, revision="main"))):
+            with self.subTest(tests=tests, test_source=test_source):
+                self.entry.update(tests=tests, test_source=test_source)
                 self.save()
                 self.cli("sync", rc=2)
                 self.assertEqual(before, self.outputs())
+
+    def test_test_links_in_the_format_of_version_0_6_say_how_to_link_them_again(self):
+        self.cli("sync")
+        before = self.outputs()
+        self.entry["regression_tests"] = [{"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py"}]
+        self.save()
+        for command in ("sync", "build", "check", "review"):
+            self.assertIn("fixlog add ISSUE --test PATH", self.cli(command, rc=2))
+        self.assertEqual(before, self.outputs())
 
     def test_transport_failure_identifies_scoped_object_without_disclosing_url_query(self):
         transport = GitHub()

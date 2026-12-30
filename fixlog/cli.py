@@ -170,11 +170,10 @@ def run(args, api=None):
         state = saved_snapshot()
         suggestions = review_suggestions(c, state)
         for entry in journal_entries(c, state):
-            if "tests" in entry or "regression_tests" in entry:
-                _, stale = checked_tests(entry, state)
-                if stale:
-                    print(f"Test links need review for {subject(entry)}: {', '.join(stale)}. "
-                          "The credited change no longer matches. Check its source before attaching tests again.")
+            _, stale = checked_tests(entry, state)
+            if stale:
+                print(f"Test links need review for {subject(entry)}: {', '.join(stale)}. "
+                      "The credited change no longer matches. Check its source before attaching tests again.")
         if suggestions:
             print("Suggested public links (not confirmed, and a reference isn't counted). Fill in the empty title, "
                   "and use --full instead of --reference once you've checked the fix:")
