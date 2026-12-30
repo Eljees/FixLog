@@ -169,7 +169,7 @@ class Journal(unittest.TestCase):
                 comparisons = [f.split(":>=") for f in q.split() if ":>=" in f]
                 rows = [
                     {**row, "pull_request": {}} for row in self.api.pulls.values()
-                    if all(row[key+"_at"][:10] >= day for key, day in comparisons)
+                    if all(row[key+"_at"][:10] >= earliest_day for key, earliest_day in comparisons)
                 ]
                 return {"items": deepcopy(rows), "total_count": len(rows), "incomplete_results": False}, False
             return get(path, **kwargs)

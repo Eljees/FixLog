@@ -76,6 +76,8 @@ jobs:
           commit: true
 ```
 
+With `commit: true`, the action commits and pushes `README.md` and `data/records.json` and nothing else. If one of your own steps has staged other files, they stay staged.
+
 ## How the journal works
 
 FixLog records a bug automatically if GitHub identifies exactly which public change closed it. Other possible links stay in review. The generated README shows direct links to qualifying fixes; expand the evidence section for notes and extra sources. After three recorded months, bars below the table count each record once at its latest qualifying UTC date. Edit `fixlog.json`, not the generated Markdown or observations.
@@ -111,7 +113,7 @@ Copy an ID from `fixlog review --all`, or use a GitHub issue, PR, or commit URL.
 
 ```sh
 fixlog add 'example/project#42' --title 'Changing display units changed the total' \
-  --partial https://github.com/example/project/pull/51 --category Arithmetic
+  --partial https://github.com/example/project/pull/51
 fixlog sync
 fixlog check
 ```
@@ -131,9 +133,7 @@ You can also edit `entries` in `fixlog.json` directly. For example:
 {
   "issue": "example/project#42",
   "title": "Changing display units changed the total",
-  "category": "Arithmetic",
   "description": "The display conversion should not alter the underlying measurement.",
-  "featured": true,
   "implementations": [
     {"ref": "example/project!51", "relation": "partial"},
     {"ref": "example/project@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relation": "full"}
@@ -180,6 +180,7 @@ A linked test points to source; it does not replace a statement by another perso
 - `fixlog today` lists eligible, curated changes from the saved observations for the current UTC date. Use `fixlog today --date 2026-12-16` for another UTC date. For a PR it shows the recorded merge date. For a direct commit still on the repository's default branch, it shows the Git committer date, not when the commit landed on that branch. It uses the same eligibility rules as the journal: no candidate, partial, fork-only, referenced, or known reverted changes. Earlier eligible changes still appear on their own dates, even if a defect has newer changes. A listed change does not imply the issue is resolved or a test ran. This command makes no network requests or writes.
 - `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
 - At the start and end of a sync, GitHub has to report every repository listed by name as public, or nothing is written. That also holds for a repository that your token could read: a private or internal one is refused. The optional `FIXLOG_GITHUB_TOKEN` only raises GitHub's request limit, from 60 an hour for everyone behind your address to at least 1,000. The workflow sets it for you. Live sync refuses changed identities, malformed or partial responses, pagination holes and GitHub's 1,000-result search boundary. To narrow the window for discovery, set `since`. API rate limits are not negative evidence; retry later. Searches cover the configured public repositories, not all forks, branches, or GitHub history.
+- If `data/records.json` was damaged or edited by hand, get an earlier version from the journal's Git history and run `fixlog sync`. Deleting the file and syncing can lose fixes: one that is older than `since`, or whose pull request no longer names the issue, is found again only through its saved record. Account IDs and default branch tips that are missing from the file don't need this, because a sync reads them from GitHub again. The other commands stop at such a file and say that a sync is needed.
 - A failed **read** does not publish partial state. A single writer prepares and validates both outputs; files are replaced atomically, individually. If killed between replacements, the canonical snapshot is complete, but README may be old. After confirming no writer is running, remove the stale `.fixlog.lock`, run `fixlog build`, then `fixlog check`. In GitHub Actions neither file is committed unless sync and check finish. Don't run competing writers or manually edit generated files.
 - Removing a configured source is an intentional editorial choice, not absence-of-fix evidence. A repository listed by name that has become private causes sync to stop; it cannot retroactively erase previously published Git history.
 
