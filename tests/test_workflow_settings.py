@@ -199,9 +199,15 @@ class WorkflowSettings(unittest.TestCase):
     def test_another_time_version_or_line_ending_is_not_another_setting(self):
         self.on_github("sync", repositories="octo/lamp")
         text = workflow_text({"repositories": "octo/lamp"}, cron="5 9 * * *", version="v1")
-        for content in (text.encode(), text.replace("\n", "\r\n").encode()):
-            self.workflow.write_bytes(content)
-            self.cli("check")
+        time_zone = '\n      timezone: "Asia/Tokyo" # your own time zone\njobs:'
+        for changed_text in (
+            text,
+            text.replace("\n", "\r\n"),
+            text.replace("\njobs:", time_zone),
+        ):
+            with self.subTest(changed_text=changed_text):
+                self.workflow.write_bytes(changed_text.encode())
+                self.cli("check")
 
     def test_a_setting_in_both_files_has_to_agree(self):
         self.write_fixlog_json(repositories=["octo/lamp"])
