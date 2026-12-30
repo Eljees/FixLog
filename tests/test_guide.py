@@ -89,7 +89,7 @@ class Guide(unittest.TestCase):
 
     def test_the_example_table_has_the_columns_that_fixlog_writes(self):
         [columns] = re.findall(r"(?m)^\| Date \|.+\n\| --- .+\n", README)
-        self.assertIn(columns, (ROOT / "tests/example_log/README.md").read_text(encoding="utf-8"))
+        self.assertIn(columns, (ROOT / "tests/made_up_log/README.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

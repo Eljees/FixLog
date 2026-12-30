@@ -1,313 +1,313 @@
 {
   "auto": {
-    "octo/lamp#1": {
+    "made--up/lamp#1": {
       "bug_label": "bug",
       "event_id": 101,
-      "ref": "octo/lamp@1111111111111111111111111111111111111111",
+      "ref": "made--up/lamp@1111111111111111111111111111111111111111",
       "revision": "1111111111111111111111111111111111111111"
     },
-    "octo/lamp#2": {
+    "made--up/lamp#2": {
       "comment_id": 201,
       "event_id": 102,
-      "ref": "octo/lamp!3",
+      "ref": "made--up/lamp!3",
       "revision": "2222222222222222222222222222222222222222"
     },
-    "octo/lamp#4": {
+    "made--up/lamp#4": {
       "bug_label": "type: bug",
       "event_id": 103,
-      "ref": "octo/lamp!5",
+      "ref": "made--up/lamp!5",
       "revision": "3333333333333333333333333333333333333333"
     },
-    "octo/lamp#6": {
+    "made--up/lamp#6": {
       "bug_label": "bug",
       "event_id": 104,
-      "ref": "octo/lamp!7",
+      "ref": "made--up/lamp!7",
       "revision": "4444444444444444444444444444444444444444"
     }
   },
   "candidates": [
-    "example/project!11",
-    "example/project!12",
-    "example/project!14",
-    "example/project!16",
-    "example/project#10",
-    "example/project#13",
-    "example/project#15",
-    "example/project#41",
-    "example/project#42",
-    "example/project#45",
-    "example/project#46",
-    "example/project@6666666666666666666666666666666666666666",
-    "octo/compass!21",
-    "octo/compass!22",
-    "octo/compass!23",
-    "octo/compass!24",
-    "octo/compass#31",
-    "octo/compass#32",
-    "octo/compass#33",
-    "octo/compass#34",
-    "octo/compass#35",
-    "octo/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "octo/compass@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "octo/lamp!3",
-    "octo/lamp!44",
-    "octo/lamp!5",
-    "octo/lamp!7",
-    "octo/lamp#1",
-    "octo/lamp#2",
-    "octo/lamp#4",
-    "octo/lamp#43",
-    "octo/lamp#47",
-    "octo/lamp#6",
-    "octo/lamp@1111111111111111111111111111111111111111",
-    "octo/lamp@adadadadadadadadadadadadadadadadadadadad",
-    "octo/lamp@aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae",
-    "octo/project@acacacacacacacacacacacacacacacacacacacac"
+    "also--made-up/project!11",
+    "also--made-up/project!12",
+    "also--made-up/project!14",
+    "also--made-up/project!16",
+    "also--made-up/project#10",
+    "also--made-up/project#13",
+    "also--made-up/project#15",
+    "also--made-up/project#41",
+    "also--made-up/project#42",
+    "also--made-up/project#45",
+    "also--made-up/project#46",
+    "also--made-up/project@6666666666666666666666666666666666666666",
+    "made--up/compass!21",
+    "made--up/compass!22",
+    "made--up/compass!23",
+    "made--up/compass!24",
+    "made--up/compass#31",
+    "made--up/compass#32",
+    "made--up/compass#33",
+    "made--up/compass#34",
+    "made--up/compass#35",
+    "made--up/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "made--up/compass@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "made--up/lamp!3",
+    "made--up/lamp!44",
+    "made--up/lamp!5",
+    "made--up/lamp!7",
+    "made--up/lamp#1",
+    "made--up/lamp#2",
+    "made--up/lamp#4",
+    "made--up/lamp#43",
+    "made--up/lamp#47",
+    "made--up/lamp#6",
+    "made--up/lamp@1111111111111111111111111111111111111111",
+    "made--up/lamp@adadadadadadadadadadadadadadadadadadadad",
+    "made--up/lamp@aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae",
+    "made--up/project@acacacacacacacacacacacacacacacacacacacac"
   ],
   "checked": "2026-03-31",
   "counted": [
-    "example/project#10",
-    "example/project#15",
-    "octo/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "octo/lamp#1",
-    "octo/lamp#2",
-    "octo/lamp#4",
-    "octo/lamp#6"
+    "also--made-up/project#10",
+    "also--made-up/project#15",
+    "made--up/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "made--up/lamp#1",
+    "made--up/lamp#2",
+    "made--up/lamp#4",
+    "made--up/lamp#6"
   ],
   "items": {
-    "example/project!11": {
+    "also--made-up/project!11": {
       "author_id": 7,
       "date": "2026-01-31",
       "own": true,
       "sha": "5555555555555555555555555555555555555555",
       "state": "merged-default"
     },
-    "example/project!12": {
+    "also--made-up/project!12": {
       "author_id": 8,
       "date": "2026-02-01",
       "own": false,
       "sha": "7777777777777777777777777777777777777777",
       "state": "merged-default"
     },
-    "example/project!14": {
+    "also--made-up/project!14": {
       "author_id": 7,
       "date": "2026-02-02",
       "own": true,
       "sha": "8888888888888888888888888888888888888888",
       "state": "merged-default"
     },
-    "example/project!16": {
+    "also--made-up/project!16": {
       "author_id": 7,
       "date": "2026-02-03",
       "own": true,
       "sha": "9999999999999999999999999999999999999999",
       "state": "merged-default"
     },
-    "example/project#10": {
+    "also--made-up/project#10": {
       "author_id": 8,
       "date": "2026-01-20",
       "own": false,
       "state": "closed"
     },
-    "example/project#13": {
+    "also--made-up/project#13": {
       "author_id": 8,
       "date": "2026-01-21",
       "own": false,
       "state": "open"
     },
-    "example/project#15": {
+    "also--made-up/project#15": {
       "author_id": 7,
       "date": "2026-01-22",
       "own": true,
       "state": "reopened"
     },
-    "example/project#41": {
+    "also--made-up/project#41": {
       "author_id": 8,
       "date": "2026-01-06",
       "own": false,
       "state": "closed"
     },
-    "example/project#42": {
+    "also--made-up/project#42": {
       "author_id": 8,
       "date": "2026-01-07",
       "own": false,
       "state": "closed"
     },
-    "example/project#45": {
+    "also--made-up/project#45": {
       "author_id": 7,
       "date": "2026-01-09",
       "own": true,
       "state": "closed"
     },
-    "example/project#46": {
+    "also--made-up/project#46": {
       "author_id": 8,
       "date": "2026-01-10",
       "own": false,
       "state": "closed"
     },
-    "example/project@6666666666666666666666666666666666666666": {
+    "also--made-up/project@6666666666666666666666666666666666666666": {
       "author_id": 7,
       "date": "2026-01-30",
       "own": true,
       "sha": "6666666666666666666666666666666666666666",
       "state": "default"
     },
-    "octo/compass!21": {
+    "made--up/compass!21": {
       "author_id": 7,
       "date": "2026-01-11",
       "own": true,
       "state": "closed-unmerged"
     },
-    "octo/compass!22": {
+    "made--up/compass!22": {
       "author_id": 7,
       "date": "2026-01-12",
       "own": true,
       "state": "open"
     },
-    "octo/compass!23": {
+    "made--up/compass!23": {
       "author_id": 7,
       "date": "2026-01-13",
       "own": true,
       "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
       "state": "merged-not-contained"
     },
-    "octo/compass!24": {
+    "made--up/compass!24": {
       "author_id": 7,
       "date": "2026-01-14",
       "own": true,
       "sha": "ffffffffffffffffffffffffffffffffffffffff",
       "state": "merged-other"
     },
-    "octo/compass#31": {
+    "made--up/compass#31": {
       "author_id": 7,
       "date": "2026-01-05",
       "own": true,
       "state": "closed"
     },
-    "octo/compass#32": {
+    "made--up/compass#32": {
       "author_id": 7,
       "date": "2026-01-05",
       "own": true,
       "state": "open"
     },
-    "octo/compass#33": {
+    "made--up/compass#33": {
       "author_id": 7,
       "date": "2026-01-05",
       "own": true,
       "state": "closed"
     },
-    "octo/compass#34": {
+    "made--up/compass#34": {
       "author_id": 7,
       "date": "2026-01-05",
       "own": true,
       "state": "open"
     },
-    "octo/compass#35": {
+    "made--up/compass#35": {
       "author_id": 7,
       "date": "2026-01-05",
       "own": true,
       "state": "closed"
     },
-    "octo/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "made--up/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
       "author_id": 7,
       "date": "2026-02-20",
       "own": true,
       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "state": "default"
     },
-    "octo/compass@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+    "made--up/compass@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
       "author_id": 7,
       "date": "2026-01-15",
       "own": true,
       "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "state": "other"
     },
-    "octo/lamp!3": {
+    "made--up/lamp!3": {
       "author_id": 7,
       "date": "2026-03-05",
       "own": true,
       "sha": "2222222222222222222222222222222222222222",
       "state": "merged-default"
     },
-    "octo/lamp!44": {
+    "made--up/lamp!44": {
       "author_id": 7,
       "date": "2026-01-28",
       "own": true,
       "sha": "afafafafafafafafafafafafafafafafafafafaf",
       "state": "merged-default"
     },
-    "octo/lamp!5": {
+    "made--up/lamp!5": {
       "author_id": 7,
       "date": "2026-02-11",
       "own": true,
       "sha": "3333333333333333333333333333333333333333",
       "state": "merged-default"
     },
-    "octo/lamp!7": {
+    "made--up/lamp!7": {
       "author_id": 7,
       "date": "2026-02-12",
       "own": true,
       "sha": "4444444444444444444444444444444444444444",
       "state": "merged-default"
     },
-    "octo/lamp#1": {
+    "made--up/lamp#1": {
       "author_id": 7,
       "date": "2026-03-02",
       "own": true,
       "state": "closed"
     },
-    "octo/lamp#2": {
+    "made--up/lamp#2": {
       "author_id": 8,
       "date": "2026-03-02",
       "own": false,
       "state": "closed"
     },
-    "octo/lamp#4": {
+    "made--up/lamp#4": {
       "author_id": 8,
       "date": "2026-02-10",
       "own": false,
       "state": "closed"
     },
-    "octo/lamp#43": {
+    "made--up/lamp#43": {
       "author_id": 8,
       "date": "2026-01-08",
       "own": false,
       "state": "closed"
     },
-    "octo/lamp#47": {
+    "made--up/lamp#47": {
       "author_id": 8,
       "date": "2026-01-11",
       "own": false,
       "state": "closed"
     },
-    "octo/lamp#6": {
+    "made--up/lamp#6": {
       "author_id": 8,
       "date": "2026-02-12",
       "own": false,
       "state": "closed"
     },
-    "octo/lamp@1111111111111111111111111111111111111111": {
+    "made--up/lamp@1111111111111111111111111111111111111111": {
       "author_id": 7,
       "date": "2026-03-04",
       "own": true,
       "sha": "1111111111111111111111111111111111111111",
       "state": "default"
     },
-    "octo/lamp@adadadadadadadadadadadadadadadadadadadad": {
+    "made--up/lamp@adadadadadadadadadadadadadadadadadadadad": {
       "author_id": 7,
       "date": "2026-01-26",
       "own": true,
       "sha": "adadadadadadadadadadadadadadadadadadadad",
       "state": "default"
     },
-    "octo/lamp@aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae": {
+    "made--up/lamp@aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae": {
       "author_id": 7,
       "date": "2026-01-27",
       "own": true,
       "sha": "aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae",
       "state": "default"
     },
-    "octo/project@acacacacacacacacacacacacacacacacacacacac": {
+    "made--up/project@acacacacacacacacacacacacacacacacacacacac": {
       "author_id": 7,
       "date": "2026-01-25",
       "own": true,
@@ -316,29 +316,29 @@
     }
   },
   "repos": {
-    "example/project": {
+    "also--made-up/project": {
       "default_tip": "f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4",
       "fork": false,
       "id": 4
     },
-    "octo/compass": {
+    "made--up/compass": {
       "default_tip": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
       "fork": false,
       "id": 1
     },
-    "octo/lamp": {
+    "made--up/lamp": {
       "default_tip": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
       "fork": false,
       "id": 2
     },
-    "octo/project": {
+    "made--up/project": {
       "default_tip": "f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
       "fork": true,
       "id": 3
     }
   },
   "suggestions": [],
-  "user": "octo",
+  "user": "made--up",
   "user_id": 7,
   "version": 1
 }
