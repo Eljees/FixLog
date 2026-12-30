@@ -1,7 +1,8 @@
-"""Which change fixed an issue: from GitHub's own closing event, or from the user's comment that reports the fix."""
+"""Which change fixed an issue: from GitHub's own record of the closing, or from the user's comment that reports it."""
 
 from collections import defaultdict
 import re
+import sys
 
 from .model import (
     NotPublicOnGitHub,
@@ -26,8 +27,6 @@ CLOSING_WORDS = re.compile(
     re.IGNORECASE,
 )
 
-# One sync judges at most this many links that it hasn't recorded before.
-MAX_NEW_LINKS_PER_SYNC = 200
 ISSUE_NUMBER_PATTERN = r"[1-9][0-9]*"
 REFS_LINE = re.compile(
     rf"(?im)^refs?\s+(#{ISSUE_NUMBER_PATTERN}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{ISSUE_NUMBER_PATTERN})*)(?=[.;\s]|$)"
@@ -73,6 +72,18 @@ EVENT_FIELD_TYPES = {
         }
     },
 }
+
+# The timeline names a commit that closed an issue, but not a pull request whose merge did. Only GraphQL names that.
+CLOSING_QUERY = """
+query($closing: ID!) {
+  node(id: $closing) {
+    ... on ClosedEvent {
+      closable { ... on Issue { url } }
+      closer { __typename ... on PullRequest { url } }
+    }
+  }
+}
+"""
 
 
 def has_type(value, expected):
@@ -204,6 +215,39 @@ def closing_commit_sha(repository, latest_close, issue_closed_at):
     return None
 
 
+def read_closing_pull_url(api, issue, closing_event):
+    """The address of the pull request whose merge closed the issue, or None if GitHub names none.
+
+    GitHub names none for an issue that somebody closed by hand. A malformed answer is an error: read as "none", it
+    would take a saved credit away.
+    """
+    need(
+        has_type(closing_event, {"node_id": str}) and closing_event["node_id"],
+        "Malformed event in an issue timeline; history was not replaced.",
+    )
+    repository, _, number = ref_parts(issue)
+    answer = api.graphql(
+        CLOSING_QUERY,
+        {"closing": closing_event["node_id"]},
+        f"{repository}/issues/{number}",
+    )
+    closing = answer.get("node")
+    need(
+        has_type(closing, {"closable": {"url": str}, "closer": ({"__typename": str}, None)})
+        and closing["closable"]["url"].lower() == github_url(issue),
+        "Malformed record of an issue's closing; history was not replaced.",
+    )
+    closer = closing["closer"]
+    if closer is None:
+        return None
+    is_pull = closer["__typename"] == "PullRequest"
+    need(
+        closer["__typename"] and (not is_pull or has_type(closer, {"url": str}) and closer["url"]),
+        "Malformed record of an issue's closing; history was not replaced.",
+    )
+    return closer["url"].lower() if is_pull else None
+
+
 def reports_verified_merge(comment_text, pull, branch, merge_sha):
     """Whether a comment opens with "Verified on `BRANCH` at COMMIT after #PULL." and links that merge commit.
 
@@ -295,7 +339,8 @@ def comments_reporting_pull(issue, pull, pull_facts, pull_details, events, comme
     merge_sha = pull_facts["sha"]
     if any(
         match.group().lower().endswith(f"#{number}")
-        for match in PARTIAL_LINK.finditer(pull_details["body"])
+        for text in pull_details["title_and_text"]
+        for match in PARTIAL_LINK.finditer(searchable_text(text))
     ):
         return []
     merge_url = f"https://api.github.com/repos/{repository}/commits/{merge_sha}"
@@ -315,11 +360,23 @@ def comments_reporting_pull(issue, pull, pull_facts, pull_details, events, comme
     ]
 
 
-def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_at, read_change):
-    """The credit for the user's one change whose commit GitHub's closing event names, or None."""
+def github_linked_credit(
+    issue, changes, bug_label, latest_close, issue_closed_at, read_change, closing_pull_url
+):
+    """The credit for the user's one change that GitHub names as what closed the issue, or None."""
+    event_time, closing_event = latest_close
     closing_sha = closing_commit_sha(ref_parts(issue)[0], latest_close, issue_closed_at)
     if closing_sha is None:
-        return None
+        pulls = [ref for ref in changes if ref_parts(ref)[1] == "!"]
+        a_commit_closed_it = closing_event["commit_id"] is not None
+        if (
+            not pulls
+            or a_commit_closed_it
+            or not within_closing_time_tolerance(event_time, issue_closed_at)
+        ):
+            return None
+        pull_url = closing_pull_url(issue, closing_event)
+        changes = [pull for pull in pulls if github_url(pull) == pull_url]
     matching_changes = []
     for ref in changes:
         change_facts, _ = read_change(ref)
@@ -327,7 +384,7 @@ def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_a
             change_facts
             and change_facts["own"]
             and change_facts["state"] in STATES_ON_DEFAULT_BRANCH
-            and change_facts["sha"] == closing_sha
+            and closing_sha in (None, change_facts["sha"])
         ):
             matching_changes.append(ref)
     for (
@@ -337,8 +394,8 @@ def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_a
         if len(matches_of_this_kind) == 1:
             return {
                 "ref": matches_of_this_kind[0],
-                "revision": closing_sha,
-                "event_id": latest_close[1]["id"],
+                "revision": read_change(matches_of_this_kind[0])[0]["sha"],
+                "event_id": closing_event["id"],
                 "bug_label": bug_label,
             }
     return None
@@ -394,7 +451,7 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
 
     possible_links maps an issue to the changes that may have fixed it, each with whether its text or an earlier credit
     names it as closing the issue.
-    GitHub's own closing event wins over the owner's report in a comment.
+    GitHub's own record of the closing wins over the owner's report in a comment.
     """
     excluded_refs = set(config["exclude"])
     manually_decided_subjects = {
@@ -420,15 +477,17 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
     previously_credited_links = {
         (issue, credit["ref"]) for issue, credit in previous_credits.items()
     }
-    need(
-        sum(
-            (issue, ref) not in previously_credited_links
-            for issue, changes in links_to_check.items()
-            for ref in changes
-        )
-        <= MAX_NEW_LINKS_PER_SYNC,
-        "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.",
-    )
+    issues_that_need_a_token = set()
+
+    def closing_pull_url(issue, closing_event):
+        """The pull request whose merge closed the issue. Without a token, only a saved credit for this closing says it."""
+        if api.has_token():
+            return read_closing_pull_url(api, issue, closing_event)
+        saved_credit = previous_credits.get(issue, {})
+        if "bug_label" in saved_credit and saved_credit["event_id"] == closing_event["id"]:
+            return github_url(saved_credit["ref"])
+        issues_that_need_a_token.add(issue)
+        return None
 
     def credit_for(issue, changes, issue_facts, issue_details):
         matching_labels = sorted(issue_details["labels"] & allowed_bug_labels)
@@ -460,28 +519,32 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
                 return None, None
 
         issue_closed_at = utc_moment(issue_details["closed_at"])
-        return (
-            closing_changes
-            and github_linked_credit(
-                issue,
-                closing_changes,
-                matching_labels[0],
-                latest_close,
-                issue_closed_at,
-                read_change,
-            )
-            or reportable_pulls
-            and maintainer_linked_credit(
-                issue,
-                reportable_pulls,
-                timeline,
-                issue_closed_at,
-                user_id,
-                repository["id"],
-                read_change,
-            )
-            or None
+        credit = closing_changes and github_linked_credit(
+            issue,
+            closing_changes,
+            matching_labels[0],
+            latest_close,
+            issue_closed_at,
+            read_change,
+            closing_pull_url,
         )
+        if credit:
+            return credit
+        credit = reportable_pulls and maintainer_linked_credit(
+            issue,
+            reportable_pulls,
+            timeline,
+            issue_closed_at,
+            user_id,
+            repository["id"],
+            read_change,
+        )
+        if credit and api.has_token():
+            _, closing_event = latest_close
+            closing_pull = read_closing_pull_url(api, issue, closing_event)
+            if closing_pull not in (None, github_url(credit["ref"])):
+                return None  # The merge of another pull request closed the issue, not the user after a check.
+        return credit
 
     credits, suggestions = {}, []
     for issue, changes in sorted(links_to_check.items()):
@@ -502,4 +565,12 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
             credits[issue] = credit
         else:
             suggestions.extend({"issue": issue, "ref": ref} for ref in sorted(changes))
+    issues_that_need_a_token -= credits.keys()
+    if issues_that_need_a_token:
+        number_of_issues = len(issues_that_need_a_token)
+        print(
+            f"{number_of_issues} closed issue{'s' * (number_of_issues != 1)} may have a fix to count. GitHub says only "
+            "with a token which pull request closed an issue: set FIXLOG_GITHUB_TOKEN and sync again.",
+            file=sys.stderr,
+        )
     return credits, suggestions

@@ -1,4 +1,4 @@
-"""Reads GitHub's REST API, and keeps only checked facts about public repositories."""
+"""Reads GitHub's API, and keeps only checked facts about public repositories."""
 
 from collections import defaultdict
 import contextlib
@@ -15,6 +15,7 @@ import urllib.request
 from .closing import (
     closing_commit_sha,
     discover_links,
+    has_type,
     issues_after_closing_words,
     issue_timeline,
     mentioned_issues,
@@ -58,7 +59,7 @@ def description_of_request(path):
         if is_repository_name(repository):
             artifact = parts[4] if len(parts) > 4 else ""
             if re.fullmatch(
-                r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40})",
+                r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40}(?:/pulls)?)",
                 artifact,
             ):
                 return f"{repository}/{artifact}"
@@ -103,40 +104,39 @@ class GitHub:
             print(f"{reason} Trying again in {seconds} seconds.", file=sys.stderr, flush=True)
             time.sleep(seconds)
 
-    def get(self, path):
-        need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
-        request_description = description_of_request(path)
+    def has_token(self):
+        return bool(os.getenv("FIXLOG_GITHUB_TOKEN"))
+
+    def request_json(self, path, request_description, question=None):
+        """GitHub's answer and its headers. A question is sent along as JSON."""
         headers = {
             "User-Agent": "FixLog/0.1",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        token = os.getenv("FIXLOG_GITHUB_TOKEN")
-        if token:
-            headers["Authorization"] = "Bearer " + token
+        if self.has_token():
+            headers["Authorization"] = "Bearer " + os.environ["FIXLOG_GITHUB_TOKEN"]
+        body = None
+        if question is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(question).encode()
         try:
-            request = urllib.request.Request("https://api.github.com" + path, headers=headers)
+            request = urllib.request.Request(
+                "https://api.github.com" + path, data=body, headers=headers
+            )
             with self.open_with_waits(request, request_description) as response:
                 data = response.read(16 * 1024 * 1024 + 1)
                 need(
                     len(data) <= 16 * 1024 * 1024,
                     f"GitHub response too large for {request_description}; nothing was published.",
                 )
-                has_next_page = any(
-                    re.search(r';\s*rel="next"(?:;|$)', part.strip())
-                    for part in response.headers.get("Link", "").split(",")
-                )
-                return json.loads(data), has_next_page
+                return json.loads(data), response.headers
         except urllib.error.HTTPError as error:
             status_message = f"GitHub returned HTTP {error.code} for {request_description}"
             if error.code in (301, 404, 410) or error.code == 422 and "/commits/" in path:
                 raise NotPublicOnGitHub(status_message + ".") from None
             if is_limit_used_up(error):
-                raise Problem(
-                    f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
-                    "Try again later"
-                    + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")
-                ) from None
+                raise self.request_limit_problem(request_description) from None
             raise Problem(
                 status_message + "; check public access, rate limit or configuration."
             ) from None
@@ -144,6 +144,44 @@ class GitHub:
             raise Problem(
                 f"Unable to read a complete GitHub response for {request_description}."
             ) from error
+
+    def request_limit_problem(self, request_description):
+        advice = "." if self.has_token() else ", or set FIXLOG_GITHUB_TOKEN for a higher limit."
+        return Problem(
+            f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
+            f"Try again later{advice} If every sync stops here, set a later 'since' or follow fewer repositories."
+        )
+
+    def get(self, path):
+        need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
+        answer, headers = self.request_json(path, description_of_request(path))
+        has_next_page = any(
+            re.search(r';\s*rel="next"(?:;|$)', part.strip())
+            for part in headers.get("Link", "").split(",")
+        )
+        return answer, has_next_page
+
+    def graphql(self, query, variables, request_description):
+        """The data that answers a GraphQL query. GitHub answers one only with a token."""
+        answer, headers = self.request_json(
+            "/graphql", request_description, {"query": query, "variables": variables}
+        )
+        need(
+            isinstance(answer, dict),
+            f"Unable to read a complete GitHub response for {request_description}.",
+        )
+        if answer.get("errors"):  # GitHub reports these with HTTP 200, also beside incomplete data.
+            if headers.get("X-RateLimit-Remaining") == "0":
+                raise self.request_limit_problem(request_description)
+            raise Problem(
+                f"GitHub returned an error for {request_description}; "
+                "check public access, rate limit or configuration."
+            )
+        need(
+            isinstance(answer.get("data"), dict),
+            f"Unable to read a complete GitHub response for {request_description}.",
+        )
+        return answer["data"]
 
 
 def public_repository(api, repository):
@@ -182,6 +220,45 @@ def author_id(answer, kind):
         "Missing the GitHub numeric author identity.",
     )
     return account["id"]
+
+
+def change_author_id(api, answer, ref, user_id):
+    """The account that a pull request or commit belongs to, or None if no single account is known.
+
+    GitHub makes whoever presses the merge button the author of the merge commit. If the user merged someone else's
+    pull request that way, the change is the work of whoever opened it.
+    """
+    repository, kind, sha = ref_parts(ref)
+    author = author_id(answer, kind)
+    if kind == "!" or author != user_id:
+        return author
+    parents = answer.get("parents")
+    need(
+        isinstance(parents, list) and all(isinstance(parent, dict) for parent in parents),
+        "Malformed list of a commit's parents.",
+    )
+    if len(parents) < 2:
+        return author
+    pulls, _ = api.get(f"/repos/{repository}/commits/{sha}/pulls?per_page=100")
+    need(
+        isinstance(pulls, list)
+        and all(has_type(pull, {"merge_commit_sha": (str, None)}) for pull in pulls),
+        "Malformed list of a commit's pull requests.",
+    )
+    openers = {author_id(pull, "!") for pull in pulls if pull["merge_commit_sha"] == sha}
+    if openers:
+        return openers.pop() if len(openers) == 1 else None
+    # GitHub lists no pull request for many old merges, but the message that it wrote for the button names one.
+    named_pull = re.match(
+        r"Merge pull request #([1-9][0-9]{0,9}) from ", answer["commit"]["message"]
+    )
+    if not named_pull:
+        return author
+    try:
+        pull, _ = api.get(f"/repos/{repository}/pulls/{named_pull[1]}")
+    except NotPublicOnGitHub:
+        return None
+    return author_id(pull, "!")
 
 
 def user_id_of(api, login):
@@ -252,7 +329,7 @@ def found_repository(artifact_url, source):
 
 
 def search(api, source, user, user_id, kind, since):
-    """The user's issues, pull requests or commits in a source, each with its text or commit message."""
+    """The user's issues, pull requests or commits in a source, each with its title and text or its commit message."""
     searches_commits = kind == "@"
     extra_terms = "" if searches_commits else (" is:pr" if kind == "!" else " is:issue")
     date_term = {"@": "author-date", "#": "created", "!": "updated"}[kind]
@@ -264,7 +341,7 @@ def search(api, source, user, user_id, kind, since):
         f"{search_scope(source)} author:{user}{extra_terms}",
         date_term,
     )
-    text_by_ref = {}
+    texts_by_ref = {}
     for artifact_url, item in items_by_url.items():
         repository = found_repository(artifact_url, source)
         if searches_commits:
@@ -292,12 +369,12 @@ def search(api, source, user, user_id, kind, since):
             "Search returned a different artifact or author; retry.",
         )
         commit = item.get("commit")
-        text_by_ref[ref] = (
-            item.get("body")
+        texts_by_ref[ref] = (
+            (item.get("title"), item.get("body"))
             if not searches_commits
-            else (commit.get("message") if isinstance(commit, dict) else None)
+            else (commit.get("message") if isinstance(commit, dict) else None,)
         )
-    return text_by_ref
+    return texts_by_ref
 
 
 def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
@@ -333,10 +410,12 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
         except NotPublicOnGitHub:
             continue  # Moved, deleted or made private since GitHub built its search index.
-        if author_id(commit, "@") == user_id and issue in issues_after_closing_words(
-            repository, commit["commit"].get("message")
+        ref = f"{repository}@{closing_sha}"
+        if (
+            issue in issues_after_closing_words(repository, commit["commit"].get("message"))
+            and change_author_id(api, commit, ref, user_id) == user_id
         ):
-            issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
+            issues_and_commits.append((issue, ref))
     return issues_and_commits
 
 
@@ -403,7 +482,7 @@ def read_artifact(api, ref, user_id, repository_facts, default_tips, optional=Fa
             commit_facts(api, answer, repository, number_or_sha, repository_facts, default_tips),
             {},
         )
-    author = author_id(answer, kind)
+    author = author_id(answer, kind) if kind == "#" else change_author_id(api, answer, ref, user_id)
     return {"own": author == user_id, "author_id": author, **facts}, details
 
 
@@ -472,19 +551,27 @@ def pull_request_facts(api, answer, repository, number, repository_facts, defaul
         and SHA_PATTERN.fullmatch(merge_sha),
         "Merged PR lacks a valid revision.",
     )
-    state = "merged-other"
-    if base["ref"] == repository_facts["default_branch"]:
+    went_into_default_branch = base["ref"] == repository_facts["default_branch"]
+    try:
         on_default_branch = is_on_default_branch(
             api, repository, repository_facts, merge_sha, default_tips
         )
-        state = "merged-default" if on_default_branch else "merged-not-contained"
-    merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
+    except NotPublicOnGitHub:
+        # GitHub finds no comparison if two branches share no commit, such as a separate branch for a website.
+        if went_into_default_branch or repository not in default_tips:
+            raise
+        on_default_branch = False
+    if on_default_branch:
+        state = "merged-default"
+    else:
+        state = "merged-not-contained" if went_into_default_branch else "merged-other"
+    merged_at = utc_moment(answer["merged_at"])
     return (
         {"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
         {
             "merged_at": merged_at,
             "branch": base["ref"],
-            "body": body if isinstance(body, str) else "",
+            "title_and_text": (answer.get("title"), answer.get("body")),
         },
     )
 
@@ -528,12 +615,13 @@ def collect(api, config, previous=None):
     )  # For each issue, the changes to look at and whether they are named as closing it.
     for source in sorted(sources):
         for kind in "#!" if wildcard_owner(source) else "#!@":
-            for ref, text in search(api, source, user, user_id, kind, config.get("since")).items():
+            for ref, texts in search(api, source, user, user_id, kind, config.get("since")).items():
                 found_refs.add(ref)
-                for issue, says_it_closes in mentioned_issues(ref, text).items():
-                    possible_links[issue][ref] = says_it_closes or possible_links[issue].get(
-                        ref, False
-                    )
+                for text in texts:
+                    for issue, says_it_closes in mentioned_issues(ref, text).items():
+                        possible_links[issue][ref] = says_it_closes or possible_links[issue].get(
+                            ref, False
+                        )
         if wildcard_owner(source):
             for issue, commit in commits_that_closed_bugs(
                 api, source, user_id, bug_labels(config), config.get("since")

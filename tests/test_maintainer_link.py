@@ -114,6 +114,39 @@ class MaintainerLinks(unittest.TestCase):
         )
         self.assertIn(b"[The needle points south]", self.outputs()[1])
 
+    def test_the_comment_counts_without_a_token_also_for_a_bug_that_the_pull_request_fixes(self):
+        self.api.issues[4]["labels"] = [{"name": "bug"}]
+        self.api.pulls[9]["body"] = "Fixes #4"
+        self.assertFalse(self.api.has_token())
+        for _ in ("first sync", "next sync"):
+            self.assertNotIn("FIXLOG_GITHUB_TOKEN", self.cli("sync"))
+            self.assert_report(json.loads(self.outputs()[0]))
+
+    def test_the_comment_does_not_count_if_github_names_another_pull_request(self):
+        self.api.events[-1]["node_id"] = "CE_88"
+        issue, pull = {"url": f"{BASE}/issues/4"}, {"__typename": "PullRequest"}
+        self.observe()
+        before = self.outputs()
+        with patch.object(self.api, "has_token", return_value=True):
+            for closer, counts in (
+                (None, True),
+                ({**pull, "url": f"{BASE}/pull/9"}, True),
+                ({**pull, "url": f"{BASE}/pull/10"}, False),
+            ):
+                answer = {"node": {"closable": issue, "closer": closer}}
+                with (
+                    self.subTest(closer=closer),
+                    patch.object(self.api, "graphql", create=True, return_value=answer),
+                ):
+                    snapshot = self.observe()
+                    if counts:
+                        self.assert_report(snapshot)
+                        self.assertEqual(self.outputs(), before)
+                    else:
+                        self.assert_only_suggestion(snapshot)
+            with patch.object(self.api, "graphql", create=True, return_value={"node": None}):
+                self.cli("sync", rc=2)
+
     def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
         # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
         # GitHub's API description allows a label to be its name alone.
@@ -309,6 +342,9 @@ class MaintainerLinks(unittest.TestCase):
             with self.subTest(receipt=receipt, pr_body=pr_body):
                 self.api.events[2]["body"], self.api.pulls[9]["body"] = receipt, pr_body
                 self.assert_only_suggestion(self.observe())
+        self.api.events[2]["body"], self.api.pulls[9]["body"] = good, original_pr
+        self.api.pulls[9]["title"] = "Partly fixes #4"
+        self.assert_only_suggestion(self.observe())
 
     def test_current_receipt_edit_allowed_but_not_created_retroactively(self):
         self.api.events[2].update(created_at="2026-01-01T12:04:00Z", updated_at=CLOCK + "09Z")

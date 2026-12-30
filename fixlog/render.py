@@ -220,6 +220,18 @@ RELATION_TEXTS = {
 }
 
 
+def closing_event_url(entry):
+    """Where a reader sees which change closed the issue: the API names a commit, but a pull request only the page does."""
+    event_id = entry["closing_record"]
+    if any(
+        linked["relation"] == "closure" and ref_parts(linked["ref"])[1] == "!"
+        for linked in entry["implementations"]
+    ):
+        return f"{github_url(entry['issue'])}#event-{event_id}"
+    repository, _, _ = ref_parts(entry["issue"])
+    return f"https://api.github.com/repos/{repository}/issues/events/{event_id}"
+
+
 def source_notes(snapshot, row):
     """What stands under an entry's title in the folded part: its links, and where each one comes from."""
     entry, items = row.entry, snapshot["items"]
@@ -259,8 +271,8 @@ def source_notes(snapshot, row):
             )
     if "closing_record" in entry:
         lines.append(
-            f"- [GitHub closing event](https://api.github.com/repos/{repository}/issues/events/"
-            f"{entry['closing_record']}); issue label: {escaped_markdown(entry['bug_label'])}. "
+            f"- [GitHub closing event]({closing_event_url(entry)}); "
+            f"issue label: {escaped_markdown(entry['bug_label'])}. "
             "This is a linked closure, not a test result."
         )
     if "maintainer_record" in entry:

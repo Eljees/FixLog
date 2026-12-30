@@ -78,6 +78,9 @@ class API:
         self.uid = 7
         self.commit_author = {"login": "octo", "id": 7}
 
+    def has_token(self):
+        return False
+
     def get(self, path):
         self.calls.append(path)
         if path == "/users/octo":
@@ -133,6 +136,7 @@ class API:
                 "html_url": BASE + "/commit/" + SHA,
                 "sha": SHA,
                 "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}},
+                "parents": [{"sha": "0" * 40}],
             }, False
         if path.startswith(base + "/compare/"):
             return deepcopy(self.compare), False
@@ -519,10 +523,16 @@ class Run(unittest.TestCase):
         self.cli("sync")
         state, doc = self.outputs()
         facts = json.loads(state)["items"]
-        self.assertEqual(facts[REPO + "!9"]["state"], "merged-other")
+        self.assertEqual(facts[REPO + "!9"]["state"], "merged-default")
         self.assertEqual(facts[REPO + "@" + SHA]["state"], "default")
-        self.assertIn(b"**Merged into another branch**", doc)
+        self.assertIn(b"**Merged**", doc)
         self.assertNotIn(b"**Outside default branch**", doc)
+        self.api.compare.update(status="diverged", merge_base_commit={"sha": "d" * 40})
+        self.cli("sync")
+        state, doc = self.outputs()
+        self.assertEqual(json.loads(state)["items"][REPO + "!9"]["state"], "merged-other")
+        self.assertIn(b"**Merged into another branch**", doc)
+        self.assertNotIn(b"**Historical merge only**", doc)
 
     def test_change_without_issue_and_no_fabricated_report(self):
         self.entry["change"] = self.entry.pop("issue").replace("#4", "@" + SHA)

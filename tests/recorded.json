@@ -1,5 +1,5 @@
 {
-  "source": "https://api.github.com/repos/jguida941/NodePad, read 2026-12-29. Texts and other fields left out.",
+  "source": "https://api.github.com/repos/jguida941/NodePad, read 2026-12-29; the closings from https://api.github.com/graphql, read 2026-12-30. Texts and other fields left out.",
   "issue": {
     "number": 5,
     "state": "closed",
@@ -83,5 +83,39 @@
   "commit that is gone": {
     "status": 422,
     "message": "No commit found for SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "GraphQL records of closings": {
+    "closed by the merge of a pull request": {
+      "node_id": "MDExOkNsb3NlZEV2ZW50Nzg5NzQxOTQx",
+      "node": {
+        "closable": {
+          "url": "https://github.com/python/mypy/issues/287"
+        },
+        "closer": {
+          "__typename": "PullRequest",
+          "url": "https://github.com/python/mypy/pull/2132"
+        }
+      }
+    },
+    "closed by a commit": {
+      "node_id": "CE_lADOWllLjM8AAAABtzE2rM8AAAAJldyXNQ",
+      "node": {
+        "closable": {
+          "url": "https://github.com/jguida941/FixLog/issues/2"
+        },
+        "closer": {
+          "__typename": "Commit"
+        }
+      }
+    },
+    "closed by hand": {
+      "node_id": "MDExOkNsb3NlZEV2ZW50ODEyNTQ1MzM2",
+      "node": {
+        "closable": {
+          "url": "https://github.com/python/mypy/issues/2213"
+        },
+        "closer": null
+      }
+    }
   }
 }
