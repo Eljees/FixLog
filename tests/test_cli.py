@@ -709,8 +709,8 @@ class Run(unittest.TestCase):
         self.assertIn("octo/project", str(caught.exception))
         self.assertNotIn("omit-this", str(caught.exception))
 
-    def test_fresh_journal_explains_the_missing_snapshot_until_first_sync(self):
-        self.root = self.root/"fresh-journal"
+    def test_a_new_log_explains_the_missing_snapshot_until_first_sync(self):
+        self.root = self.root/"new-log"
         self.cli("init", "--user", "octo", "--repo", REPO)
         config = (self.root/"fixlog.json").read_bytes()
         self.assertEqual(json.loads(config)["user"], "octo")

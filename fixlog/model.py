@@ -203,7 +203,7 @@ def bug_labels(config):
     return {label.casefold() for label in config.get("bug_labels", ["bug"])}
 
 
-def journal_entries(config, snapshot):
+def visible_entries(config, snapshot):
     """Yield the user's entries, with the automatic credit added where they linked no fix, then the automatic entries."""
     excluded_refs = set(config["exclude"])
     allowed_bug_labels = bug_labels(config)
@@ -239,15 +239,15 @@ def journal_entries(config, snapshot):
 
 def review_suggestions(config, snapshot):
     """The saved links that the user hasn't excluded, for issues that no entry links a change to yet."""
-    linked_subjects = {entry_subject(entry) for entry in journal_entries(config, snapshot) if entry["implementations"]}
+    linked_subjects = {entry_subject(entry) for entry in visible_entries(config, snapshot) if entry["implementations"]}
     excluded_refs = set(config["exclude"])
     return [suggestion for suggestion in snapshot.get("suggestions", [])
             if suggestion["issue"] not in linked_subjects and suggestion["issue"] not in excluded_refs
             and suggestion["ref"] not in excluded_refs]
 
 
-RETIRED_ATTESTATIONS = ("This journal uses retired independent attestations. No files were changed. "
-                        "Keep the old journal and tool, or see the migration note in GUIDE.md.")
+RETIRED_ATTESTATIONS = ("This log uses retired independent attestations. No files were changed. "
+                        "Keep the old log and tool, or see the migration note in GUIDE.md.")
 
 
 def validated_config(config):

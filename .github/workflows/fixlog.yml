@@ -1,4 +1,4 @@
-# A log's own workflow calls this one, as GUIDE.md shows. It brings the log up to date and commits what changed.
+# A log's own workflow calls this one, as README.md shows. It brings the log up to date and commits what changed.
 name: FixLog
 on:
   workflow_call:

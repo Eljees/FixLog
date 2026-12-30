@@ -1,0 +1,205 @@
+{
+  "bug_labels": [
+    "bug",
+    "Type: bug"
+  ],
+  "entries": [
+    {
+      "implementations": [],
+      "issue": "octo/lamp#1",
+      "test_source": {
+        "change": "octo/lamp@1111111111111111111111111111111111111111",
+        "revision": "1111111111111111111111111111111111111111"
+      },
+      "tests": [
+        "tests/test_power.py#L10-L20",
+        "tests/test power [old].py"
+      ],
+      "title": "The lamp stayed on after a power cut"
+    },
+    {
+      "description": "Found with *two* switches; `a|b` and <b>c</b> stay plain text.",
+      "implementations": [],
+      "issue": "octo/lamp#2",
+      "test_source": {
+        "change": "octo/lamp!3",
+        "revision": "ffffffffffffffffffffffffffffffffffffffff"
+      },
+      "tests": [
+        "tests/test_switch.py"
+      ],
+      "title": "A second switch turned the first one off"
+    },
+    {
+      "category": "Build",
+      "featured": true,
+      "implementations": [
+        {
+          "ref": "example/project!11",
+          "relation": "full"
+        },
+        {
+          "ref": "example/project@6666666666666666666666666666666666666666",
+          "relation": "full"
+        },
+        {
+          "ref": "example/project!12",
+          "relation": "reference"
+        }
+      ],
+      "issue": "example/project#10",
+      "regression_tests": [
+        {
+          "implementation": "example/project!11",
+          "lines": [
+            5,
+            9
+          ],
+          "path": "tests/test_titles.py",
+          "revision": "5555555555555555555555555555555555555555"
+        }
+      ],
+      "title": "A page without a title stopped the build"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "example/project!14",
+          "relation": "partial"
+        }
+      ],
+      "issue": "example/project#13",
+      "title": "Long file names were cut"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "example/project!16",
+          "relation": "full"
+        }
+      ],
+      "issue": "example/project#15",
+      "title": "Two builds at once shared one folder"
+    },
+    {
+      "change": "octo/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "implementations": [
+        {
+          "ref": "octo/compass@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "relation": "full"
+        }
+      ],
+      "title": "North and south were swapped"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/compass!21",
+          "relation": "full"
+        }
+      ],
+      "issue": "octo/compass#31",
+      "title": "The needle jumped at zero"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/compass!22",
+          "relation": "full"
+        }
+      ],
+      "issue": "octo/compass#32",
+      "title": "The dial was drawn twice"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/compass!23",
+          "relation": "full"
+        }
+      ],
+      "issue": "octo/compass#33",
+      "title": "The scale was off by one"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/compass!24",
+          "relation": "full"
+        }
+      ],
+      "issue": "octo/compass#34",
+      "title": "The case showed the wrong date"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/compass@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "relation": "full"
+        }
+      ],
+      "issue": "octo/compass#35",
+      "title": "The needle stuck in the cold"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/project@acacacacacacacacacacacacacacacacacacacac",
+          "relation": "full"
+        }
+      ],
+      "issue": "example/project#41",
+      "title": "The index missed the last page"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/lamp@adadadadadadadadadadadadadadadadadadadad",
+          "relation": "full"
+        }
+      ],
+      "issue": "example/project#42",
+      "title": "The colors of a table were lost"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "octo/lamp@aeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeae",
+          "relation": "full",
+          "reverted_by": "octo/lamp!44"
+        }
+      ],
+      "issue": "octo/lamp#43",
+      "title": "The timer ran backwards"
+    },
+    {
+      "implementations": [],
+      "issue": "example/project#45",
+      "title": "Search found nothing in long pages"
+    },
+    {
+      "implementations": [
+        {
+          "ref": "example/project!12",
+          "relation": "reference"
+        }
+      ],
+      "issue": "example/project#46",
+      "title": "Links to a heading opened the top of the page"
+    },
+    {
+      "implementations": [],
+      "issue": "octo/lamp#47",
+      "title": "This one is hidden"
+    }
+  ],
+  "exclude": [
+    "octo/lamp#47"
+  ],
+  "repositories": [
+    "octo/*",
+    "example/project"
+  ],
+  "user": "octo",
+  "version": 1
+}

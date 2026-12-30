@@ -15,7 +15,7 @@ from fixlog.cli import main
 from tests.test_cli import API, BASE, REPO, SHA, pr
 
 
-class Journal(unittest.TestCase):
+class CuratedLog(unittest.TestCase):
     def setUp(self):
         sandbox = tempfile.TemporaryDirectory()
         self.addCleanup(sandbox.cleanup)
@@ -210,4 +210,5 @@ class Journal(unittest.TestCase):
         self.assertIn(REPO+"!9", queue)
         self.assertNotIn(REPO+"!10", queue)
         self.assertNotIn(b"**Merged**", self.readme.read_bytes())
-        self.assertIn(b"No curated entries yet.", self.readme.read_bytes())
+        self.assertIn("\n## History\n\nNo bugs listed yet. FixLog adds a bug when GitHub shows which of your changes closed it. "
+                      "You can also add one yourself.\n", self.readme.read_text(encoding="utf-8"))
