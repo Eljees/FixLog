@@ -2,6 +2,7 @@
 
 import datetime as dt
 import re
+from typing import NamedTuple
 import urllib.parse
 
 
@@ -265,8 +266,30 @@ def configuration(c):
     return c
 
 
-STATES = {"#": {"open", "closed", "reopened"}, "!": {"open", "closed-unmerged", "merged-default", "merged-other", "merged-not-contained"},
-          "@": {"default", "other"}}
+class ChangeState(NamedTuple):
+    kind: str
+    credit_rank: int
+    label: str
+    description: str
+
+
+CURRENT_CREDIT = 7
+ISSUE_STATES = {"open", "closed", "reopened"}
+# Each state that the records can hold for a pull request (!) or a commit (@). The change with the highest rank gives
+# a record its label; only CURRENT_CREDIT counts as a fix. Ranks 1, 5 and 6 come from implementation_choices.
+CHANGE_STATES = {
+    "closed-unmerged": ChangeState("!", 2, "Closed without merge", "closed without merge"),
+    "open": ChangeState("!", 3, "Proposed", "open proposal"),
+    "merged-not-contained": ChangeState(
+        "!", 4, "Historical merge only", "historically merged; revision absent from the observed default branch"),
+    "merged-other": ChangeState("!", 4, "Merged into another branch", "merged into another branch"),
+    "merged-default": ChangeState(
+        "!", CURRENT_CREDIT, "Merged", "merged; revision present on the observed default branch"),
+    "other": ChangeState("@", 4, "Outside default branch", "outside the default branch"),
+    "default": ChangeState("@", CURRENT_CREDIT, "On default branch", "on the default branch"),
+}
+ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meaning.credit_rank == CURRENT_CREDIT}
+COMPARED_WITH_DEFAULT_BRANCH = ON_DEFAULT_BRANCH | {"merged-not-contained", "other"}
 
 
 def validate_snapshot(s):
@@ -291,10 +314,12 @@ def validate_snapshot(s):
         aid = row["author_id"]
         need((aid is None or type(aid) is int and aid > 0) and row["own"] is (aid == s["user_id"]),
              "Recorded account attribution does not match the author's identity.")
-        need(type(row["own"]) is bool and row["state"] in STATES[kind] and day(row["date"]), "Invalid artifact facts.")
+        known_states = ISSUE_STATES if kind == "#" else {
+            state for state, meaning in CHANGE_STATES.items() if meaning.kind == kind}
+        need(row["state"] in known_states and day(row["date"]), "Invalid artifact facts.")
         need("sha" not in row or isinstance(row["sha"], str) and SHA.fullmatch(row["sha"]), "Invalid revision.")
         need(kind != "@" or row.get("sha") == ident, "Commit identity mismatch.")
-        if row["state"] in ("merged-default", "merged-not-contained", "default", "other"):
+        if row["state"] in COMPARED_WITH_DEFAULT_BRANCH:
             need("default_tip" in s["repos"][ref_parts(key)[0]], "Missing default branch tip in the records.")
         revision_expected = kind == "@" or (kind == "!" and row["state"].startswith("merged-"))
         need(("sha" in row) == revision_expected, "Unexpected or missing implementation revision in saved record.")
@@ -315,7 +340,7 @@ def validate_snapshot(s):
         change = scoped(evidence["ref"], s["repos"], "!" if reported else "!@")
         row, issue_row = s["items"].get(change, {}), s["items"].get(issue, {})
         need(ref_parts(change)[0] == repository and not s["repos"][repository]["fork"]
-             and row.get("own") is True and row.get("state") in ("merged-default", "default")
+             and row.get("own") is True and row.get("state") in ON_DEFAULT_BRANCH
              and issue_row.get("state") == "closed"
              and isinstance(evidence["revision"], str) and row.get("sha") == evidence["revision"]
              and type(evidence["event_id"]) is int and evidence["event_id"] > 0, "Invalid recorded closure binding.")
@@ -345,9 +370,6 @@ def need_snapshot_for(config, snapshot):
          "Repository selection changed: sync before building.")
 
 
-CURRENT_CREDIT = 7
-
-
 def implementation_choices(entry, state):
     """Yield the single shared attribution and integration ranking for each linked change."""
     rows = state["items"]
@@ -356,34 +378,20 @@ def implementation_choices(entry, state):
         key, relation = link["ref"], link["relation"]
         row = rows.get(key)
         need(row is not None, "Missing refreshed implementation; run sync.")
-        r, kind, _ = ref_parts(key)
         if relation == "reference" or not row["own"]:
             continue
-        reverted = False
-        if "reverted_by" in link:
-            revert = rows.get(link["reverted_by"])
-            need(revert is not None, "Missing refreshed revert; run sync.")
-            reverted = revert["state"] in ("merged-default", "default")
-        if reverted:
+        rank, label = CHANGE_STATES[row["state"]].credit_rank, CHANGE_STATES[row["state"]].label
+        change_repo, _, _ = ref_parts(key)
+        need(link.get("reverted_by", key) in rows, "Missing refreshed revert; run sync.")
+        if "reverted_by" in link and rows[link["reverted_by"]]["state"] in ON_DEFAULT_BRANCH:
             rank, label = 1, "Reverted"
-        elif row["state"] == "closed-unmerged":
-            rank, label = 2, "Closed without merge"
-        elif row["state"] == "open":
-            rank, label = 3, "Proposed"
-        elif row["state"] == "merged-not-contained":
-            rank, label = 4, "Historical merge only"
-        elif row["state"] == "merged-other":
-            rank, label = 4, "Merged into another branch"
-        elif row["state"] == "other":
-            rank, label = 4, "Outside default branch"
-        elif state["repos"][r]["fork"]:
-            rank, label = 5, "In fork"
-        elif anchor_repo != r:
-            rank, label = 5, "In another repository"
-        elif relation == "partial":
-            rank, label = 6, "Partial contribution"
-        else:
-            rank, label = CURRENT_CREDIT, "Merged" if kind == "!" else "On default branch"
+        elif rank == CURRENT_CREDIT:
+            if state["repos"][change_repo]["fork"]:
+                rank, label = 5, "In fork"
+            elif anchor_repo != change_repo:
+                rank, label = 5, "In another repository"
+            elif relation == "partial":
+                rank, label = 6, "Partial contribution"
         yield rank, label, key, row
 
 
