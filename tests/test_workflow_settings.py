@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from fixlog.workflow_settings import SETTING_PARSERS
 from tests import test_cli as fixture
 from tests.fake_github import FakeGitHub
 
@@ -208,6 +209,24 @@ class WorkflowSettings(unittest.TestCase):
             with self.subTest(changed_text=changed_text):
                 self.workflow.write_bytes(changed_text.encode())
                 self.cli("check")
+
+    def test_another_value_of_any_setting_is_another_setting(self):
+        settings = {
+            "user": "octo",
+            "repositories": "octo/*",
+            "since": "2025-12-01",
+            "bug_labels": "bug",
+            "months": "12",
+            "issue_titles": "true",
+            "layout": "table",
+        }
+        self.assertEqual(set(settings), set(SETTING_PARSERS))
+        self.on_github("sync", **settings)
+        self.cli("check")
+        for name, value in settings.items():
+            with self.subTest(setting=name):
+                self.workflow.write_text(workflow_text(settings | {name: f"{value}0"}))
+                self.assertIn(f"{WORKFLOW_PATH} has changed", self.cli("check", rc=2))
 
     def test_a_setting_in_both_files_has_to_agree(self):
         self.write_fixlog_json(repositories=["octo/lamp"])

@@ -105,6 +105,15 @@ class MaintainerLinks(unittest.TestCase):
         self.assertIn(b"the profile owner's closing comment names this change", self.outputs()[1])
         self.assertIn(f"{BASE}/issues/4#issuecomment-{expected}".encode(), self.outputs()[1])
 
+    def test_the_issues_own_title_is_shown_when_the_setting_asks_for_it(self):
+        self.api.issues[4]["title"] = "The needle points south"
+        self.config["issue_titles"] = True
+        self.save()
+        self.assertEqual(
+            self.observe()["auto"][ISSUE].pop("title", None), "The needle points south"
+        )
+        self.assertIn(b"[The needle points south]", self.outputs()[1])
+
     def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
         # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
         # GitHub's API description allows a label to be its name alone.

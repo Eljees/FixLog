@@ -27,6 +27,7 @@ from .model import (
     entry_refs,
     entry_subject,
     github_url,
+    has_typed_title,
     is_login,
     is_printable_line,
     is_repository_name,
@@ -613,10 +614,13 @@ def collect(api, config, previous=None):
         possible_links_in_read_repositories,
         read_once,
     )
+    issues_with_typed_title = {
+        entry_subject(entry) for entry in config["entries"] if has_typed_title(entry)
+    }
     for issue, credit in credits.items():
         for ref in (issue, credit["ref"]):
             snapshot["items"][ref], _ = read_once(ref)
-        if config.get("issue_titles"):
+        if config.get("issue_titles") and issue not in issues_with_typed_title:
             _, issue_details = read_once(issue)
             title = issue_details["title"]
             need(isinstance(title, str) and title, "Malformed title of an issue.")

@@ -92,6 +92,15 @@ class Months(unittest.TestCase):
             self.readme(),
         )
 
+    def test_the_first_sentence_counts_the_projects_of_the_listed_fixes_only(self):
+        self.github.add_repository("octo/lamp")
+        self.github.add_issue("octo/lamp", 1, by="octo", at="2025-11-01T12:00:00Z")
+        self.github.add_commit("octo/lamp", "octo", "Fixes #1", at="2025-11-20T12:00:00Z")
+        self.sync(months=1)
+        self.assertIn("across 1 public project,", self.readme())
+        self.sync(months=5)
+        self.assertIn("across 2 public projects,", self.readme())
+
     def test_an_entry_without_a_finished_fix_is_listed_but_not_counted(self):
         self.github.add_issue(COMPASS, 6, by="octo", at="2026-03-02T12:00:00Z")
         entry = {"issue": f"{COMPASS}#6", "title": "The lid is loose", "implementations": []}

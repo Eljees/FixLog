@@ -3,6 +3,7 @@
 import datetime as dt
 import re
 from typing import NamedTuple
+import unicodedata
 import urllib.parse
 
 
@@ -81,11 +82,15 @@ def utc_day(value):
 
 
 def is_printable_line(value, maximum_length=240):
+    """Whether it is one line of printable characters. One that is too new for this Python, such as an emoji, counts too."""
     return (
         isinstance(value, str)
         and 0 < len(value) <= maximum_length
         and value.strip() == value
-        and value.isprintable()
+        and all(
+            character.isprintable() or unicodedata.category(character) == "Cn"
+            for character in value
+        )
     )
 
 
@@ -256,6 +261,10 @@ def neutral_title(issue):
     return f"Public issue #{ref_parts(issue)[2]}"
 
 
+def has_typed_title(entry):
+    return entry["title"] != neutral_title(entry_subject(entry))
+
+
 def visible_entries(config, snapshot):
     """Yield the user's entries, with the automatic credit added where they linked no fix, then the automatic entries."""
     excluded_refs = set(config["exclude"])
@@ -293,11 +302,10 @@ def visible_entries(config, snapshot):
             and not has_fix_link(entry)
             and automatic_entry["implementations"][0]["ref"] not in manually_linked_changes
         ):
-            has_typed_title = entry["title"] != neutral_title(issue_or_change)
             yield {
                 **automatic_entry,
                 **entry,
-                "title": entry["title"] if has_typed_title else automatic_entry["title"],
+                "title": entry["title"] if has_typed_title(entry) else automatic_entry["title"],
                 "implementations": automatic_entry["implementations"] + entry["implementations"],
             }
         else:
