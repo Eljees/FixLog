@@ -8,10 +8,12 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+from fixlog.closing import read_closing_pull_url
 from fixlog.model import NotPublicOnGitHub
 from fixlog.github import GitHub, user_id_of, public_repository
 from fixlog.model import Problem
 from tests import test_closing as fixture
+from tests.fake_github import FakeGitHub
 from tests.test_cli import REPO
 from tests.test_maintainer_link import MaintainerAPI
 
@@ -111,3 +113,45 @@ class Recorded(unittest.TestCase):
         self.api.events = [self.api.event(when=closed["created_at"])]
         self.cli("sync")
         self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO + "#4"]["ref"], REPO + "!9")
+
+    def test_github_names_the_pull_request_that_closed_an_issue(self):
+        pull_url = "https://github.com/python/mypy/pull/2132"
+        for name, issue, expected in (
+            ("closed by the merge of a pull request", "python/mypy#287", pull_url),
+            ("closed by a commit", "jguida941/fixlog#2", None),
+            ("closed by hand", "python/mypy#2213", None),
+        ):
+            closing = RECORDED["GraphQL records of closings"][name]
+            answer = io.BytesIO(json.dumps({"data": {"node": closing["node"]}}).encode())
+            answer.headers, api = Message(), GitHub()
+            with (
+                self.subTest(name),
+                patch.dict("os.environ", FIXLOG_GITHUB_TOKEN="token"),
+                patch.object(api._client, "open", return_value=answer),
+            ):
+                self.assertEqual(read_closing_pull_url(api, issue, closing), expected)
+
+    def test_the_fake_closings_have_the_recorded_fields_and_values(
+        self,
+    ):
+        pull_url = f"https://github.com/{REPO}/pull/9"
+        github = FakeGitHub()
+        github.add_account("octo")
+        github.add_repository(REPO)
+        for number, (name, closer) in enumerate(
+            (
+                ("closed by the merge of a pull request", {"pull_url": pull_url}),
+                ("closed by a commit", {"commit_sha": "a" * 40}),
+                ("closed by hand", {}),
+            ),
+            1,
+        ):
+            github.add_issue(REPO, number, by="octo")
+            github.close_issue(REPO, number, by="octo", at="2026-01-10T12:00:00Z", **closer)
+            (event,) = github.issues[REPO, number]["timeline"]
+            expected = json.loads(json.dumps(RECORDED["GraphQL records of closings"][name]["node"]))
+            expected["closable"]["url"] = f"https://github.com/{REPO}/issues/{number}"
+            if expected["closer"] and "url" in expected["closer"]:
+                expected["closer"]["url"] = pull_url
+            with self.subTest(name):
+                self.assertEqual(github.closing_records[event["node_id"]], expected)

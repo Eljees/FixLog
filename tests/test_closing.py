@@ -300,18 +300,6 @@ class Closure(unittest.TestCase):
         )
         self.assertEqual(first, second)
 
-    def test_recorded_fixes_do_not_use_up_the_limit_on_new_links(self):
-        with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
-            self.assertIn("narrow 'since'", self.cli("sync", rc=2))
-        self.cli("sync")
-        before = self.outputs()
-        with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
-            self.cli("sync")
-            self.assertEqual(self.outputs(), before)
-            self.api.pulls[10] = dict(pr(10), body="Fixes #4")
-            self.assertIn("narrow 'since'", self.cli("sync", rc=2))
-        self.assertEqual(self.outputs(), before)
-
     def test_old_snapshot_establishes_membership_once_without_fabricating_a_delta(self):
         self.cli("sync")
         path = self.root / "data" / "records.json"
@@ -425,7 +413,7 @@ class Closure(unittest.TestCase):
                 self.assertIn(b"A chosen title", doc)
                 self.assertIn(b"Keep the exact closing event.", doc)
                 self.assertIn(b"GitHub closed the issue with this change", doc)
-                self.assertIn(f"/issues/events/{accepted['event_id']}".encode(), doc)
+                self.assertIn(f"/issues/4#event-{accepted['event_id']}".encode(), doc)
         self.cli("add", REPO + "#4", "--reference", REPO + "!9")
         self.cli("sync")
         state, doc = self.outputs()

@@ -13,7 +13,7 @@ These are the exact rules. The [guide](GUIDE.md) has the steps for using FixLog,
 
 FixLog adds an entry when GitHub shows which of your changes closed a bug. If a change of yours names an issue but the conditions below aren't all met, the possible fix waits in `fixlog review`. The exception is a commit without a pull request if you [track a whole account](#all-repositories-of-an-account).
 
-**Where it looks:** FixLog reads the descriptions of your pull requests and the messages of your commits for `Fixes #42`, `Closes #42` or `Resolves #42`, also in the middle of a sentence. Other forms such as `fix` or `closed` work too, and so does the full link to an issue in place of `#42`. The title of a pull request isn't read. The issue has to be in the same repository. To name two issues, repeat the word: `Fixes #42, fixes #43`. In a pull request, FixLog also reads lines that start with `Refs`, such as `Refs #42, #43`. All these words only show FixLog where to look. They never count as proof.
+**Where it looks:** FixLog reads the titles and descriptions of your pull requests and the messages of your commits for `Fixes #42`, `Closes #42` or `Resolves #42`, also in the middle of a sentence. Other forms such as `fix` or `closed` work too, and so does the full link to an issue in place of `#42`. The issue has to be in the same repository. To name two issues, repeat the word: `Fixes #42, fixes #43`. In a pull request, FixLog also reads lines that start with `Refs`, such as `Refs #42, #43`. All these words only show FixLog where to look. They never count as proof.
 
 There are two kinds of proof.
 
@@ -23,30 +23,35 @@ All of this has to be true:
 
 - Your pull request or commit says `Fixes #42`, or another of these words, with the issue's number.
 - The issue is closed as completed, and it has one of your bug labels.
-- The issue's timeline on GitHub names one commit in the same repository that closed it, and the issue wasn't reopened since.
+- GitHub names that pull request or commit as what closed the issue, and the issue wasn't reopened since. GitHub notes this down when it closes an issue at a merge or a push. If someone closed the issue by hand, it names nothing.
 - The timeline and the issue give the same closing time, or times at most five seconds apart. GitHub writes the two separately, so they often differ by a second.
-- That commit, or the pull request it merged, is [yours](#whose-change-it-is).
-- It is still on the default branch, and the repository isn't a fork.
+- The pull request or commit is [yours](#whose-change-it-is). If GitHub names the commit that merged your pull request, the pull request counts.
+- It is in the same repository, the default branch has it now, and the repository isn't a fork.
 
 Someone else can have closed the issue or merged the pull request.
 
+**Pull requests into a branch such as `dev`:** GitHub closes the issue when the fix reaches the default branch, and names the commit or pull request that says `Fixes #42` there. A pull request into `dev` counts if GitHub names its merge commit and the default branch has that commit. If `dev` arrives as one squashed commit, the default branch doesn't have it.
+
+**One pull request for several fixes,** such as a release, counts for every issue that it closes, for the person who opened it. If one of these fixes is someone else's work, [hide that entry](GUIDE.md#hide-an-entry).
+
 ### Your own comment names your pull request
 
-Sometimes the timeline names no commit that closed the issue. In a public repository that you own, your own comment can fill that gap. Do it in this order: merge the pull request, write the comment, close the issue. Write `Refs #42` in the pull request, because `Fixes #42` makes GitHub close the issue at the merge. Don't edit the comment after you closed the issue. If the issue is reopened, write a new comment before you close it again.
+If you close an issue by hand, for example because you check the merged fix first, GitHub names no change. In a public repository that you own, your own comment can fill that gap. Do it in this order: merge the pull request, write the comment, close the issue. Write `Refs #42` in the pull request, because `Fixes #42` makes GitHub close the issue at the merge. Don't edit the comment after you closed the issue. If the issue is reopened, write a new comment before you close it again.
 
 The comment starts with this sentence, word for word, with your own branch, commit and pull request. Only a heading may come before it.
 
 ``Verified on `trunk` at [aaaaaaa](https://github.com/example/project/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) after [PR #51](https://github.com/example/project/pull/51).``
 
-Here `trunk` is the default branch, and the first link leads to the merge commit. All of this has to be true too:
+Here `trunk` is the branch that the pull request was merged into, and the first link leads to the merge commit. All of this has to be true too:
 
 - The pull request says `Fixes #42`, or it has a line that starts with `Refs #42`.
 - The comment is your newest one on the issue at the moment it is closed.
 - You closed the issue as completed. Someone else can have reported it.
 - The issue has one of your bug labels, or no label at all.
-- You opened the pull request. It was merged into the default branch and is still there, and the repository isn't a fork.
+- You opened the pull request. It was merged, the default branch has its merge commit now, and the repository isn't a fork.
 - The issue's timeline names that pull request and its merge commit.
-- The comment doesn't call the fix partial or unfinished, for example with `partly fixed`, `not fixed`, `still fails` or `pending verification`. The pull request doesn't say `partly fixes #42` or the like.
+- The comment doesn't call the fix partial or unfinished, for example with `partly fixed`, `not fixed`, `still fails` or `pending verification`. Neither the title nor the description of the pull request says `partly fixes #42` or the like.
+- GitHub doesn't name another pull request as what closed the issue. FixLog can only ask this with a token, which every run on GitHub has.
 
 Such an entry rests on your word, and `fixlog today` marks it as `maintainer-linked`. FixLog doesn't repeat your check, doesn't compare the two closing times, and can't tell from an issue without a label that it was a bug. If your comments name different pull requests, FixLog doesn't pick the newer one. They wait in `fixlog review`.
 
@@ -63,7 +68,9 @@ The label is `bug` unless you set [`bug_labels`](GUIDE.md#change-a-setting). Upp
 
 ### What FixLog can't find by itself
 
-Sometimes your pull request did close the issue, but GitHub names no commit for it, or gives two closing times that are further apart. FixLog doesn't guess from times or words, so such a fix doesn't count until you [add it yourself](GUIDE.md#add-a-fix). The same goes for a change that GitHub's search doesn't return.
+- **An issue that was closed by hand after the merge:** GitHub names no change then, even if your pull request says `Fixes #42`. The same goes for two closing times that are further apart. FixLog doesn't guess from times or words, so such a fix doesn't count until you [add it yourself](GUIDE.md#add-a-fix).
+- **A pull request that is only linked in GitHub's sidebar:** add `Fixes #42` to its description. That also works after the merge.
+- **A change that GitHub's search doesn't return:** [add it yourself](GUIDE.md#add-a-fix).
 
 The search covers the public repositories in your settings, not all forks, all branches or everything that ever happened on GitHub.
 
@@ -75,6 +82,8 @@ Every sync checks the automatic entries again, even if the description of the pu
 - the issue is now closed as "not planned",
 - the issue loses its bug label, or you change `bug_labels`, or
 - the change is no longer on the default branch.
+
+If GitHub named your pull request or commit, the entry stays even after you change `Fixes #42` to `Partly fixes #42`. To stop counting it, link the change with `--partial`.
 
 If the entry is in your `fixlog.json` too, for example with a title of your own or a linked test, it stays, but it no longer counts. It then shows the label **No attributable implementation**, or **Reported** if you opened the issue.
 
@@ -90,6 +99,7 @@ FixLog knows you by the number of your GitHub account, not by your login, your G
 
 - A pull request belongs to the account that opened it, even if others wrote some of its lines.
 - A commit belongs to the GitHub account that its author is linked to. A line such as `Co-authored-by:` in a commit message doesn't make it yours.
+- If you merge someone else's pull request, the merge commit isn't your change, even though GitHub names you as its author. FixLog asks GitHub who opened the pull request. If GitHub can't show it any more, the merge commit counts for nobody.
 - Commenting on an issue, being assigned to it or closing it doesn't make a change yours.
 
 ### All repositories of an account
@@ -109,13 +119,13 @@ If an entry has several changes, the one with the best rank gives the label, and
 
 | Label | What it means | Counts | Rank |
 |---|---|---|---|
-| **Merged** | Your pull request was merged into the default branch, and the branch still has it. | Yes | 1 |
+| **Merged** | Your pull request was merged, and the default branch has it. | Yes | 1 |
 | **On default branch** | Your commit is on the default branch. | Yes | 1 |
 | **Partial contribution** | Your change is merged, but you linked it with `--partial`. | No | 2 |
 | **In fork** | The change you linked is in a copy (fork) of the project. If the original project has it too, link it there: FixLog doesn't look for it. A pull request from your fork to the original project isn't meant here. | No | 3 |
 | **In another repository** | Your change is in a different repository than the issue. That doesn't mean that the issue's project took it. | No | 3 |
-| **Merged into another branch** | Your pull request went into a branch that isn't the default one. | No | 4 |
-| **Historical merge only** | Your pull request was merged, but the default branch no longer has it, for example because the branch was reset. | No | 4 |
+| **Merged into another branch** | Your pull request went into a branch that isn't the default one, and the default branch doesn't have it. | No | 4 |
+| **Historical merge only** | Your pull request was merged into the default branch, but the branch no longer has it, for example because it was reset. | No | 4 |
 | **Outside default branch** | Your commit isn't on the default branch. | No | 4 |
 | **Proposed** | Your pull request is still open. | No | 5 |
 | **Closed without merge** | Your pull request was closed and never merged. | No | 6 |
@@ -196,7 +206,9 @@ That commit doesn't start another run.
 
 **A limit or an outage never means "no fix".** If GitHub answers with HTTP 502, 503 or 504, FixLog tries twice more. If the [search limit](#all-repositories-of-an-account) is used up, it waits. If that doesn't help, it stops and writes nothing, and you try again later.
 
-**A token only raises the limits.** Without one, GitHub allows 60 requests an hour for everyone behind your internet address. With one, it allows at least 1,000. On your computer, you can put one in the environment variable `FIXLOG_GITHUB_TOKEN`.
+**A token raises the limits.** Without one, GitHub allows 60 requests an hour for everyone behind your internet address. With one, it allows at least 1,000. On your computer, you can put one in the environment variable `FIXLOG_GITHUB_TOKEN`.
+
+**Only with a token does GitHub say which pull request closed an issue.** The runs on GitHub always have one. Without one, a fix of this kind that already counts stays as long as the rest still holds and the issue wasn't closed again. A new one waits in `fixlog review`, and the sync says so.
 
 **No half-written files.** FixLog prepares and checks the records and the README before it writes them, and replaces each file in one step. If a command is killed between the two, [`fixlog build`](GUIDE.md#after-an-interrupted-command) puts that right. On GitHub, neither is committed unless the sync and the check both succeed.
 

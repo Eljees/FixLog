@@ -66,7 +66,7 @@ Found with \*two\* switches; \`a\|b\` and &lt;b&gt;c&lt;/b&gt; stay plain text.
 
 - Issue: [#6](https://github.com/made--up/lamp/issues/6)
 - [PR #7](https://github.com/made--up/lamp/pull/7): GitHub closed the issue with this change; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [GitHub closing event](https://api.github.com/repos/made--up/lamp/issues/events/104); issue label: bug. This is a linked closure, not a test result.
+- [GitHub closing event](https://github.com/made--up/lamp/issues/6#event-104); issue label: bug. This is a linked closure, not a test result.
 
 ### Public issue \#4
 
@@ -74,7 +74,7 @@ Found with \*two\* switches; \`a\|b\` and &lt;b&gt;c&lt;/b&gt; stay plain text.
 
 - Issue: [#4](https://github.com/made--up/lamp/issues/4)
 - [PR #5](https://github.com/made--up/lamp/pull/5): GitHub closed the issue with this change; PR submitted by the profile account; merged; revision present on the observed default branch.
-- [GitHub closing event](https://api.github.com/repos/made--up/lamp/issues/events/103); issue label: type: bug. This is a linked closure, not a test result.
+- [GitHub closing event](https://github.com/made--up/lamp/issues/4#event-103); issue label: type: bug. This is a linked closure, not a test result.
 
 ### Two builds at once shared one folder
 
