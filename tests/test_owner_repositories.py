@@ -36,8 +36,14 @@ class OwnerRepositories(unittest.TestCase):
         self.track("octo/*")
 
     def track(self, *repositories, **settings):
-        self.config = {"version": 1, "user": "octo", "repositories": list(repositories), "entries": [], "exclude": [],
-                       **settings}
+        self.config = {
+            "version": 1,
+            "user": "octo",
+            "repositories": list(repositories),
+            "entries": [],
+            "exclude": [],
+            **settings,
+        }
         self.save()
 
     def records(self):
@@ -50,7 +56,10 @@ class OwnerRepositories(unittest.TestCase):
         self.cli("sync")
         self.cli("check")
         credited, readme = self.credited_changes(), self.outputs()[1]
-        self.assertEqual(credited, {"octo/compass#4": f"octo/compass@{self.closing_sha}", "octo/lamp#5": "octo/lamp!6"})
+        self.assertEqual(
+            credited,
+            {"octo/compass#4": f"octo/compass@{self.closing_sha}", "octo/lamp#5": "octo/lamp!6"},
+        )
         self.track("octo/compass", "octo/lamp", "octo/unrelated")
         self.cli("sync")
         self.assertEqual((self.credited_changes(), self.outputs()[1]), (credited, readme))
@@ -78,7 +87,11 @@ class OwnerRepositories(unittest.TestCase):
         for number in range(1200):
             self.github.add_commit("octo/unrelated", "octo", f"Ordinary work {number}")
         self.cli("sync")
-        searches = [unquote_plus(path) for path in self.github.requested_paths if path.startswith("/search/")]
+        searches = [
+            unquote_plus(path)
+            for path in self.github.requested_paths
+            if path.startswith("/search/")
+        ]
         self.assertEqual(len(searches), 3)
         self.assertTrue(all("user:octo is:public" in path for path in searches), searches)
         self.assertEqual(len(self.credited_changes()), 2)
@@ -90,7 +103,9 @@ class OwnerRepositories(unittest.TestCase):
                 self.cli("sync")
                 self.github.set_public("octo/compass", False)
                 self.github.token_reads_private = token_reads_private
-                self.assertIn("No longer counted: https://github.com/octo/compass/issues/4", self.cli("sync"))
+                self.assertIn(
+                    "No longer counted: https://github.com/octo/compass/issues/4", self.cli("sync")
+                )
                 self.assertNotIn(b"compass", b"".join(self.outputs()))
                 self.assertEqual(list(self.credited_changes()), ["octo/lamp#5"])
 
@@ -111,7 +126,9 @@ class OwnerRepositories(unittest.TestCase):
     def test_someone_elses_commit_is_not_credited(self):
         for number, author in ((7, "friend"), (8, None)):
             self.github.add_issue("octo/compass", number, by="octo")
-            sha = self.github.add_commit("octo/compass", author, f"Fixes #{number}", committer="octo")
+            sha = self.github.add_commit(
+                "octo/compass", author, f"Fixes #{number}", committer="octo"
+            )
             with self.subTest(author=author):
                 self.cli("sync")
                 self.assertNotIn(f"octo/compass#{number}", self.credited_changes())
@@ -147,7 +164,9 @@ class OwnerRepositories(unittest.TestCase):
         closing_event = issue["timeline"][0]
         not_a_word = (False, True, 0, 5, "", [], ["completed"], {}, {"name": "completed"})
         for answer, field, malformed in (
-                (issue, "state_reason", not_a_word), (closing_event, "event", (None, *not_a_word))):
+            (issue, "state_reason", not_a_word),
+            (closing_event, "event", (None, *not_a_word)),
+        ):
             for value in malformed:
                 with self.subTest(field=field, value=value), patch.dict(answer, {field: value}):
                     self.assertIn("Malformed", self.cli("sync", rc=2))
@@ -157,28 +176,45 @@ class OwnerRepositories(unittest.TestCase):
             self.assertIn("Malformed", self.cli("sync", rc=2))
             self.assertEqual(self.outputs(), before)
 
-    def test_a_valid_answer_that_does_not_support_a_fix_ends_its_credit_without_stopping_the_sync(self):
+    def test_a_valid_answer_that_does_not_support_a_fix_ends_its_credit_without_stopping_the_sync(
+        self,
+    ):
         self.github.add_issue("octo/compass", 7, by="friend")
         self.github.add_commit("octo/compass", "octo", "Fixes #7")
         issue = self.github.issues["octo/compass", 7]
-        reopening = {"event": "reopened", "id": self.github.new_id(), "created_at": "2026-01-11T12:00:00Z"}
+        reopening = {
+            "event": "reopened",
+            "id": self.github.new_id(),
+            "created_at": "2026-01-11T12:00:00Z",
+        }
         for changed_fields in (
-                {"state_reason": None}, {"state_reason": "not_planned"}, {"state_reason": "duplicate"},
-                {"state_reason": "a reason that GitHub adds later"},
-                {"state": "open", "state_reason": "reopened", "closed_at": None,
-                 "timeline": [*issue["timeline"], reopening]}):
+            {"state_reason": None},
+            {"state_reason": "not_planned"},
+            {"state_reason": "duplicate"},
+            {"state_reason": "a reason that GitHub adds later"},
+            {
+                "state": "open",
+                "state_reason": "reopened",
+                "closed_at": None,
+                "timeline": [*issue["timeline"], reopening],
+            },
+        ):
             with self.subTest(changed_fields):
                 self.cli("sync")
                 self.assertIn("octo/compass#7", self.credited_changes())
                 with patch.dict(issue, changed_fields):
-                    self.assertIn("No longer counted: https://github.com/octo/compass/issues/7", self.cli("sync"))
+                    self.assertIn(
+                        "No longer counted: https://github.com/octo/compass/issues/7",
+                        self.cli("sync"),
+                    )
                 self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
 
     def test_an_event_that_fixlog_does_not_know_changes_nothing(self):
         self.cli("sync")
         before = self.outputs()
         self.github.issues["octo/compass", 4]["timeline"].append(
-            {"event": "an event that GitHub adds later", "source": 5})
+            {"event": "an event that GitHub adds later", "source": 5}
+        )
         self.cli("sync")
         self.assertEqual(self.outputs(), before)
 
@@ -189,10 +225,12 @@ class OwnerRepositories(unittest.TestCase):
         self.github.add_commit("octo/compass", "octo", "Fixes #7")
         real_get = self.github.get
         for unreadable in ("/repos/octo/compass", "/repos/octo/compass/issues/7/timeline"):
+
             def get(path):
                 if path.split("?")[0] == unreadable:
                     raise Problem("GitHub returned HTTP 500.")
                 return real_get(path)
+
             with self.subTest(unreadable=unreadable), patch.object(self.github, "get", get):
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), before)
@@ -236,8 +274,18 @@ class OwnerRepositories(unittest.TestCase):
     def test_an_entry_can_name_any_public_repository_of_the_owner(self):
         self.github.add_issue("octo/unrelated", 8, by="octo")
         sha = self.github.add_commit("octo/unrelated", "octo", "Work without a link")
-        self.cli("add", "octo/unrelated#8", "--title", "The lid did not close", "--full", f"octo/unrelated@{sha}")
-        self.assertIn("isn't in the \"repositories\" setting", self.cli("add", "friend/tool#1", "--title", "Elsewhere", rc=2))
+        self.cli(
+            "add",
+            "octo/unrelated#8",
+            "--title",
+            "The lid did not close",
+            "--full",
+            f"octo/unrelated@{sha}",
+        )
+        self.assertIn(
+            'isn\'t in the "repositories" setting',
+            self.cli("add", "friend/tool#1", "--title", "Elsewhere", rc=2),
+        )
         self.cli("sync")
         self.assertIn(b"The lid did not close", self.outputs()[1])
         self.cli("check")
@@ -247,7 +295,9 @@ class OwnerRepositories(unittest.TestCase):
         before = self.outputs()
         for number in range(100, 1100):
             self.github.add_issue("octo/unrelated", number, by="friend")
-            self.github.close_issue("octo/unrelated", number, by="friend", at="2025-06-01T12:00:00Z")
+            self.github.close_issue(
+                "octo/unrelated", number, by="friend", at="2025-06-01T12:00:00Z"
+            )
         self.assertIn("narrow 'since'", self.cli("sync", rc=2))
         self.assertEqual(self.outputs(), before)
         self.track("octo/*", since="2026-01-01")
@@ -259,8 +309,12 @@ class OwnerRepositories(unittest.TestCase):
         self.github.add_issue("friend/tool", 3, by="octo")
         self.github.add_commit("friend/tool", "octo", "Fixes #3")
         real_fits = self.github.fits
-        with patch.object(self.github, "fits", lambda name, artifact, term, value:
-                          term == "user" or real_fits(name, artifact, term, value)):
+        with patch.object(
+            self.github,
+            "fits",
+            lambda name, artifact, term, value: term == "user"
+            or real_fits(name, artifact, term, value),
+        ):
             self.assertIn("a repository that wasn't asked for", self.cli("sync", rc=2))
 
     def test_the_selection_is_checked_before_building(self):
@@ -276,9 +330,11 @@ class OwnerRepositories(unittest.TestCase):
                 validated_config({**self.config, "repositories": [source]})
 
     def test_init_accepts_it(self):
-        folder = self.root/"new"
+        folder = self.root / "new"
         self.cli("--root", str(folder), "init", "--user", "octo", "--repo", "Octo/*")
-        self.assertEqual(json.loads((folder/"fixlog.json").read_text())["repositories"], ["octo/*"])
+        self.assertEqual(
+            json.loads((folder / "fixlog.json").read_text())["repositories"], ["octo/*"]
+        )
 
 
 if __name__ == "__main__":

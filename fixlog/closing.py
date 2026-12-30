@@ -3,8 +3,20 @@
 from collections import defaultdict
 import re
 
-from .model import (NotPublicOnGitHub, Problem, REPOSITORY_PATTERN, SHA_PATTERN, STATES_ON_DEFAULT_BRANCH, bug_labels,
-                    entry_subject, github_url, has_fix_link, need, ref_parts, utc_moment)
+from .model import (
+    NotPublicOnGitHub,
+    Problem,
+    REPOSITORY_PATTERN,
+    SHA_PATTERN,
+    STATES_ON_DEFAULT_BRANCH,
+    bug_labels,
+    entry_subject,
+    github_url,
+    has_fix_link,
+    need,
+    ref_parts,
+    utc_moment,
+)
 
 CLOSING_WORDS = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
@@ -18,14 +30,17 @@ CLOSING_WORDS = re.compile(
 MAX_NEW_LINKS_PER_SYNC = 200
 ISSUE_NUMBER_PATTERN = r"[1-9][0-9]*"
 REFS_LINE = re.compile(
-    rf"(?im)^refs?\s+(#{ISSUE_NUMBER_PATTERN}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{ISSUE_NUMBER_PATTERN})*)(?=[.;\s]|$)")
+    rf"(?im)^refs?\s+(#{ISSUE_NUMBER_PATTERN}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{ISSUE_NUMBER_PATTERN})*)(?=[.;\s]|$)"
+)
 PARTIAL_LINK = re.compile(
     rf"\b(?:partial (?:coverage of|fix for)|(?:partially|partly) (?:fix(?:es|ed)?|closes?|resolves?))"
-    rf"\s+#{ISSUE_NUMBER_PATTERN}\b", re.IGNORECASE,
+    rf"\s+#{ISSUE_NUMBER_PATTERN}\b",
+    re.IGNORECASE,
 )
 PARTIAL_REPORT = re.compile(
     r"\b(?:partial (?:fix|coverage|verification)|(?:partly|partially) (?:fixed|resolved|verified)|"
-    r"not (?:fully )?(?:fixed|resolved)|pending verification|still fails)\b", re.IGNORECASE,
+    r"not (?:fully )?(?:fixed|resolved)|pending verification|still fails)\b",
+    re.IGNORECASE,
 )
 
 MISSING = object()
@@ -36,11 +51,27 @@ EVENT_FIELD_TYPES = {
     "closed": {**COMMIT_FIELD_TYPES, "actor": ({"id": int}, None)},
     "reopened": {},
     "referenced": COMMIT_FIELD_TYPES,
-    "commented": {"id": int, "user": ({"id": int, "type": str}, None), "author_association": str, "html_url": str,
-                  "issue_url": str, "body": (str, None, MISSING)},
-    "cross-referenced": {"source": {"issue": (
-        {"html_url": str, "pull_request": ({"html_url": (str, None)}, None, MISSING),
-         "repository": ({"id": int}, None, MISSING)}, None, MISSING)}},
+    "commented": {
+        "id": int,
+        "user": ({"id": int, "type": str}, None),
+        "author_association": str,
+        "html_url": str,
+        "issue_url": str,
+        "body": (str, None, MISSING),
+    },
+    "cross-referenced": {
+        "source": {
+            "issue": (
+                {
+                    "html_url": str,
+                    "pull_request": ({"html_url": (str, None)}, None, MISSING),
+                    "repository": ({"id": int}, None, MISSING),
+                },
+                None,
+                MISSING,
+            )
+        }
+    },
 }
 
 
@@ -50,7 +81,9 @@ def has_type(value, expected):
         return any(has_type(value, alternative) for alternative in expected)
     if isinstance(expected, dict):
         return isinstance(value, dict) and all(
-            has_type(value.get(field, MISSING), field_type) for field, field_type in expected.items())
+            has_type(value.get(field, MISSING), field_type)
+            for field, field_type in expected.items()
+        )
     return value is expected if expected in (None, MISSING) else type(value) is expected
 
 
@@ -61,8 +94,11 @@ def searchable_text(text):
 
 def issues_in_refs_lines(repository, text):
     """The issues in lines such as "Refs #3 and #4". A pull request that lists an issue there may not fix it."""
-    return {repository + hash_and_number for issue_list in REFS_LINE.findall(searchable_text(text))
-            for hash_and_number in re.findall(rf"#{ISSUE_NUMBER_PATTERN}", issue_list)}
+    return {
+        repository + hash_and_number
+        for issue_list in REFS_LINE.findall(searchable_text(text))
+        for hash_and_number in re.findall(rf"#{ISSUE_NUMBER_PATTERN}", issue_list)
+    }
 
 
 def issues_after_closing_words(repository, text):
@@ -81,7 +117,10 @@ def mentioned_issues(ref, text):
     if kind == "#":
         return {}  # An issue isn't a change, whatever its text says.
     issues_in_refs = issues_in_refs_lines(repository, text) if kind == "!" else set()
-    return {**dict.fromkeys(issues_in_refs, False), **dict.fromkeys(issues_after_closing_words(repository, text), True)}
+    return {
+        **dict.fromkeys(issues_in_refs, False),
+        **dict.fromkeys(issues_after_closing_words(repository, text), True),
+    }
 
 
 def issue_timeline(api, issue):
@@ -93,19 +132,32 @@ def issue_timeline(api, issue):
     repository, _, number = ref_parts(issue)
     state_changes, other_events = {}, []
     for page in range(1, 11):
-        page_of_events, has_next_page = api.get(f"/repos/{repository}/issues/{number}/timeline?per_page=100&page={page}")
-        need(isinstance(page_of_events, list) and len(page_of_events) <= 100,
-             "Invalid issue timeline; history was not replaced.")
-        need(not has_next_page or page_of_events, "Incomplete issue timeline; history was not replaced.")
+        page_of_events, has_next_page = api.get(
+            f"/repos/{repository}/issues/{number}/timeline?per_page=100&page={page}"
+        )
+        need(
+            isinstance(page_of_events, list) and len(page_of_events) <= 100,
+            "Invalid issue timeline; history was not replaced.",
+        )
+        need(
+            not has_next_page or page_of_events,
+            "Incomplete issue timeline; history was not replaced.",
+        )
         for event in page_of_events:
             need(isinstance(event, dict), "Invalid issue timeline item.")
             event_name = event.get("event")
-            need(isinstance(event_name, str) and event_name and has_type(event, EVENT_FIELD_TYPES.get(event_name, {})),
-                 "Malformed event in an issue timeline; history was not replaced.")
+            need(
+                isinstance(event_name, str)
+                and event_name
+                and has_type(event, EVENT_FIELD_TYPES.get(event_name, {})),
+                "Malformed event in an issue timeline; history was not replaced.",
+            )
             if event_name in ("closed", "reopened"):
                 event_id = event.get("id")
-                need(type(event_id) is int and event_id > 0 and event_id not in state_changes,
-                     "Ambiguous issue timeline; history was not replaced.")
+                need(
+                    type(event_id) is int and event_id > 0 and event_id not in state_changes,
+                    "Ambiguous issue timeline; history was not replaced.",
+                )
                 state_changes[event_id] = utc_moment(event.get("created_at")), event
             elif event_name in EVENT_FIELD_TYPES:
                 other_events.append(event)
@@ -116,10 +168,16 @@ def issue_timeline(api, issue):
     if not state_changes:
         return None, (), other_events
     latest_time = max(time for time, _ in state_changes.values())
-    latest_changes = [(time, event) for time, event in state_changes.values() if time == latest_time]
+    latest_changes = [
+        (time, event) for time, event in state_changes.values() if time == latest_time
+    ]
     if len(latest_changes) != 1 or latest_changes[0][1]["event"] != "closed":
         return None, (), other_events  # Event IDs don't order simultaneous state transitions.
-    return latest_changes[0], [time for time, _ in state_changes.values() if time != latest_time], other_events
+    return (
+        latest_changes[0],
+        [time for time, _ in state_changes.values() if time != latest_time],
+        other_events,
+    )
 
 
 def within_closing_time_tolerance(event_time, issue_closed_at):
@@ -135,8 +193,13 @@ def closing_commit_sha(repository, latest_close, issue_closed_at):
     """The commit in this repository that the latest closing event names, if its time fits the issue's."""
     event_time, event = latest_close
     sha = event.get("commit_id")
-    if (within_closing_time_tolerance(event_time, issue_closed_at) and isinstance(sha, str) and SHA_PATTERN.fullmatch(sha)
-            and str(event.get("commit_url")).lower() == f"https://api.github.com/repos/{repository}/commits/{sha}"):
+    if (
+        within_closing_time_tolerance(event_time, issue_closed_at)
+        and isinstance(sha, str)
+        and SHA_PATTERN.fullmatch(sha)
+        and str(event.get("commit_url")).lower()
+        == f"https://api.github.com/repos/{repository}/commits/{sha}"
+    ):
         return sha
     return None
 
@@ -158,17 +221,22 @@ def reports_verified_merge(comment_text, pull, branch, merge_sha):
         return False
     commit_url = re.escape(f"https://github.com/{repository}/commit/{merge_sha}")
     pull_url = re.escape(github_url(pull))
-    commit_after_pull = (rf"(?:\[(?P<link>[a-f0-9]{{7,40}})\]\({commit_url}\)|(?P<short>[a-f0-9]{{7,40}})) "
-                         rf"after (?:\[PR #{number}\]\({pull_url}\)|#{number})\.(?:\s|$)")
-    match = re.match(commit_after_pull, lines[0][len(prefix):], re.IGNORECASE)
+    commit_after_pull = (
+        rf"(?:\[(?P<link>[a-f0-9]{{7,40}})\]\({commit_url}\)|(?P<short>[a-f0-9]{{7,40}})) "
+        rf"after (?:\[PR #{number}\]\({pull_url}\)|#{number})\.(?:\s|$)"
+    )
+    match = re.match(commit_after_pull, lines[0][len(prefix) :], re.IGNORECASE)
     if not match or not merge_sha.startswith((match["link"] or match["short"]).lower()):
         return False
     if match["link"]:
         return True
     if any(line.lstrip().startswith(("```", "~~~")) for line in lines[1:]):
         return False
-    return any(not line.startswith((">", " ", "\t")) and re.search(
-        rf"(?:^| · )\[Merge\]\({commit_url}\)(?=$| · )", line, re.IGNORECASE) for line in lines[1:])
+    return any(
+        not line.startswith((">", " ", "\t"))
+        and re.search(rf"(?:^| · )\[Merge\]\({commit_url}\)(?=$| · )", line, re.IGNORECASE)
+        for line in lines[1:]
+    )
 
 
 def is_mention_from_pull(event, pull, repository_id):
@@ -180,9 +248,13 @@ def is_mention_from_pull(event, pull, repository_id):
     if not isinstance(source_issue, dict):
         return False
     pull_link, repository = source_issue.get("pull_request"), source_issue.get("repository")
-    return (isinstance(pull_link, dict) and str(pull_link.get("html_url")).lower() == github_url(pull)
-            and str(source_issue.get("html_url")).lower() == github_url(pull)
-            and isinstance(repository, dict) and repository.get("id") == repository_id)
+    return (
+        isinstance(pull_link, dict)
+        and str(pull_link.get("html_url")).lower() == github_url(pull)
+        and str(source_issue.get("html_url")).lower() == github_url(pull)
+        and isinstance(repository, dict)
+        and repository.get("id") == repository_id
+    )
 
 
 def user_comments_before_close(issue, timeline, closed_at, user_id):
@@ -193,14 +265,24 @@ def user_comments_before_close(issue, timeline, closed_at, user_id):
     comments = []
     for event in other_events:
         author, comment_id = event.get("user"), event.get("id")
-        if (event["event"] != "commented" or not isinstance(author, dict) or author.get("id") != user_id
-                or author.get("type") != "User" or type(comment_id) is not int or comment_id <= 0
-                or str(event.get("html_url")).lower() != github_url(issue) + f"#issuecomment-{comment_id}"
-                or str(event.get("issue_url")).lower() != issue_url):
+        if (
+            event["event"] != "commented"
+            or not isinstance(author, dict)
+            or author.get("id") != user_id
+            or author.get("type") != "User"
+            or type(comment_id) is not int
+            or comment_id <= 0
+            or str(event.get("html_url")).lower()
+            != github_url(issue) + f"#issuecomment-{comment_id}"
+            or str(event.get("issue_url")).lower() != issue_url
+        ):
             continue
-        created_at, updated_at = (utc_moment(event.get(field)) for field in ("created_at", "updated_at"))
-        if (created_at <= updated_at <= min(closing_event_time, closed_at)
-                and not any(time >= updated_at for time in earlier_change_times)):
+        created_at, updated_at = (
+            utc_moment(event.get(field)) for field in ("created_at", "updated_at")
+        )
+        if created_at <= updated_at <= min(closing_event_time, closed_at) and not any(
+            time >= updated_at for time in earlier_change_times
+        ):
             comments.append((updated_at, event))
     return comments
 
@@ -211,15 +293,26 @@ def comments_reporting_pull(issue, pull, pull_facts, pull_details, events, comme
         return []
     repository, _, number = ref_parts(issue)
     merge_sha = pull_facts["sha"]
-    if any(match.group().lower().endswith(f"#{number}") for match in PARTIAL_LINK.finditer(pull_details["body"])):
+    if any(
+        match.group().lower().endswith(f"#{number}")
+        for match in PARTIAL_LINK.finditer(pull_details["body"])
+    ):
         return []
     merge_url = f"https://api.github.com/repos/{repository}/commits/{merge_sha}"
-    if not any(event["event"] == "referenced" and event.get("commit_id") == merge_sha
-               and str(event.get("commit_url")).lower() == merge_url for event in events):
+    if not any(
+        event["event"] == "referenced"
+        and event.get("commit_id") == merge_sha
+        and str(event.get("commit_url")).lower() == merge_url
+        for event in events
+    ):
         return []
-    return [(comment_time, comment["id"]) for comment_time, comment in comments
-            if comment_time >= pull_details["merged_at"] and comment.get("author_association") == "OWNER"
-            and reports_verified_merge(comment.get("body"), pull, pull_details["branch"], merge_sha)]
+    return [
+        (comment_time, comment["id"])
+        for comment_time, comment in comments
+        if comment_time >= pull_details["merged_at"]
+        and comment.get("author_association") == "OWNER"
+        and reports_verified_merge(comment.get("body"), pull, pull_details["branch"], merge_sha)
+    ]
 
 
 def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_at, read_change):
@@ -230,23 +323,39 @@ def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_a
     matching_changes = []
     for ref in changes:
         change_facts, _ = read_change(ref)
-        if (change_facts and change_facts["own"] and change_facts["state"] in STATES_ON_DEFAULT_BRANCH
-                and change_facts["sha"] == closing_sha):
+        if (
+            change_facts
+            and change_facts["own"]
+            and change_facts["state"] in STATES_ON_DEFAULT_BRANCH
+            and change_facts["sha"] == closing_sha
+        ):
             matching_changes.append(ref)
-    for kind in "!@":  # A pull request and its merge commit are one change: credit the pull request.
+    for (
+        kind
+    ) in "!@":  # A pull request and its merge commit are one change: credit the pull request.
         matches_of_this_kind = [ref for ref in matching_changes if ref_parts(ref)[1] == kind]
         if len(matches_of_this_kind) == 1:
-            return {"ref": matches_of_this_kind[0], "revision": closing_sha, "event_id": latest_close[1]["id"],
-                    "bug_label": bug_label}
+            return {
+                "ref": matches_of_this_kind[0],
+                "revision": closing_sha,
+                "event_id": latest_close[1]["id"],
+                "bug_label": bug_label,
+            }
     return None
 
 
-def maintainer_linked_credit(issue, pulls, timeline, issue_closed_at, user_id, repository_id, read_change):
+def maintainer_linked_credit(
+    issue, pulls, timeline, issue_closed_at, user_id, repository_id, read_change
+):
     """The credit for the one pull request that the user's own newest comment reports as the fix, or None."""
     (_, closing_event), _, other_events = timeline
     closer = closing_event.get("actor")
-    if (not isinstance(closer, dict) or closer.get("id") != user_id
-            or closing_event.get("commit_id") is not None or closing_event.get("commit_url") is not None):
+    if (
+        not isinstance(closer, dict)
+        or closer.get("id") != user_id
+        or closing_event.get("commit_id") is not None
+        or closing_event.get("commit_url") is not None
+    ):
         return None
     comments = user_comments_before_close(issue, timeline, issue_closed_at, user_id)
     if not comments:
@@ -255,19 +364,29 @@ def maintainer_linked_credit(issue, pulls, timeline, issue_closed_at, user_id, r
     for pull in pulls:
         if any(is_mention_from_pull(event, pull, repository_id) for event in other_events):
             pull_facts, pull_details = read_change(pull)
-            reports = pull_facts and comments_reporting_pull(issue, pull, pull_facts, pull_details, other_events, comments)
+            reports = pull_facts and comments_reporting_pull(
+                issue, pull, pull_facts, pull_details, other_events, comments
+            )
             if reports:
                 reports_by_pull[pull] = reports
     if len(reports_by_pull) != 1:
         return None
-    (pull, reports), = reports_by_pull.items()
+    ((pull, reports),) = reports_by_pull.items()
     newest_comment_time = max(comment_time for comment_time, _ in comments)
-    newest_comment_ids = {comment["id"] for comment_time, comment in comments if comment_time == newest_comment_time}
-    matching_comment_ids = {comment_id for comment_time, comment_id in reports if comment_time == newest_comment_time}
+    newest_comment_ids = {
+        comment["id"] for comment_time, comment in comments if comment_time == newest_comment_time
+    }
+    matching_comment_ids = {
+        comment_id for comment_time, comment_id in reports if comment_time == newest_comment_time
+    }
     if matching_comment_ids != newest_comment_ids:
         return None
-    return {"ref": pull, "revision": read_change(pull)[0]["sha"], "event_id": closing_event["id"],
-            "comment_id": min(matching_comment_ids)}
+    return {
+        "ref": pull,
+        "revision": read_change(pull)[0]["sha"],
+        "event_id": closing_event["id"],
+        "comment_id": min(matching_comment_ids),
+    }
 
 
 def discover_links(api, config, repositories, user_id, previous_credits, possible_links, read_once):
@@ -278,30 +397,54 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
     GitHub's own closing event wins over the owner's report in a comment.
     """
     excluded_refs = set(config["exclude"])
-    manually_decided_subjects = {entry_subject(entry) for entry in config["entries"] if has_fix_link(entry)}
+    manually_decided_subjects = {
+        entry_subject(entry) for entry in config["entries"] if has_fix_link(entry)
+    }
     # Pairs the user linked, as a fix or as a reference. Another change can still be credited for the same issue.
     manually_classified_links = {
-        (entry_subject(entry), link["ref"]) for entry in config["entries"] for link in entry["implementations"]}
+        (entry_subject(entry), link["ref"])
+        for entry in config["entries"]
+        for link in entry["implementations"]
+    }
     allowed_bug_labels = bug_labels(config)
     links_to_check = defaultdict(dict)
     for issue, changes in possible_links.items():
         for ref, is_named_as_closing in changes.items():
-            if (issue not in excluded_refs and ref not in excluded_refs and issue not in manually_decided_subjects
-                    and (issue, ref) not in manually_classified_links):
+            if (
+                issue not in excluded_refs
+                and ref not in excluded_refs
+                and issue not in manually_decided_subjects
+                and (issue, ref) not in manually_classified_links
+            ):
                 links_to_check[issue][ref] = is_named_as_closing
-    previously_credited_links = {(issue, credit["ref"]) for issue, credit in previous_credits.items()}
-    need(sum((issue, ref) not in previously_credited_links
-             for issue, changes in links_to_check.items() for ref in changes) <= MAX_NEW_LINKS_PER_SYNC,
-         "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.")
+    previously_credited_links = {
+        (issue, credit["ref"]) for issue, credit in previous_credits.items()
+    }
+    need(
+        sum(
+            (issue, ref) not in previously_credited_links
+            for issue, changes in links_to_check.items()
+            for ref in changes
+        )
+        <= MAX_NEW_LINKS_PER_SYNC,
+        "Too many candidate issue links for one sync; narrow 'since'. History was not replaced.",
+    )
 
     def credit_for(issue, changes, issue_facts, issue_details):
         matching_labels = sorted(issue_details["labels"] & allowed_bug_labels)
         closing_changes = [ref for ref in sorted(changes) if changes[ref] and matching_labels]
-        reportable_pulls = [ref for ref in sorted(changes) if ref_parts(ref)[1] == "!"] if (
-            allowed_bug_labels and (matching_labels or not issue_details["labels"])) else []
+        reportable_pulls = (
+            [ref for ref in sorted(changes) if ref_parts(ref)[1] == "!"]
+            if (allowed_bug_labels and (matching_labels or not issue_details["labels"]))
+            else []
+        )
         repository = repositories[ref_parts(issue)[0]]
-        if (issue_facts["state"] != "closed" or issue_details["reason"] != "completed" or repository["fork"]
-                or not (closing_changes or reportable_pulls)):
+        if (
+            issue_facts["state"] != "closed"
+            or issue_details["reason"] != "completed"
+            or repository["fork"]
+            or not (closing_changes or reportable_pulls)
+        ):
             return None
         timeline = issue_timeline(api, issue)
         latest_close, _, _ = timeline
@@ -317,11 +460,28 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
                 return None, None
 
         issue_closed_at = utc_moment(issue_details["closed_at"])
-        return (closing_changes and github_linked_credit(
-                    issue, closing_changes, matching_labels[0], latest_close, issue_closed_at, read_change)
-                or reportable_pulls and maintainer_linked_credit(
-                    issue, reportable_pulls, timeline, issue_closed_at, user_id, repository["id"], read_change)
-                or None)
+        return (
+            closing_changes
+            and github_linked_credit(
+                issue,
+                closing_changes,
+                matching_labels[0],
+                latest_close,
+                issue_closed_at,
+                read_change,
+            )
+            or reportable_pulls
+            and maintainer_linked_credit(
+                issue,
+                reportable_pulls,
+                timeline,
+                issue_closed_at,
+                user_id,
+                repository["id"],
+                read_change,
+            )
+            or None
+        )
 
     credits, suggestions = {}, []
     for issue, changes in sorted(links_to_check.items()):
@@ -332,8 +492,10 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
                 raise
             continue
         if issue_facts is None:
-            need(issue not in previous_credits,
-                 "A previously linked subject is no longer an issue; review before refreshing.")
+            need(
+                issue not in previous_credits,
+                "A previously linked subject is no longer an issue; review before refreshing.",
+            )
             continue
         credit = credit_for(issue, changes, issue_facts, issue_details)
         if credit:

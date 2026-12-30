@@ -30,28 +30,47 @@ class FakeGitHub:
         self.accounts[login] = {"login": login, "id": self.new_id(), "type": account_type}
 
     def add_repository(self, name, *, fork=False, public=True):
-        self.repositories[name] = {"id": self.new_id(), "full_name": name, "fork": fork, "default_branch": "main"}
+        self.repositories[name] = {
+            "id": self.new_id(),
+            "full_name": name,
+            "fork": fork,
+            "default_branch": "main",
+        }
         self.set_public(name, public)
         self.add_commit(name, name.split("/")[0], "First commit", at="2020-01-01T00:00:00Z")
 
     def set_public(self, name, public):
-        self.repositories[name].update(private=not public, visibility="public" if public else "private")
+        self.repositories[name].update(
+            private=not public, visibility="public" if public else "private"
+        )
 
     def add_issue(self, repository, number, *, by, labels=("bug",), at="2026-01-01T12:00:00Z"):
         self.issues[repository, number] = {
-            "number": number, "html_url": f"https://github.com/{repository}/issues/{number}", "user": self.accounts[by],
-            "state": "open", "state_reason": None, "labels": [{"name": label} for label in labels],
-            "created_at": at, "closed_at": None, "timeline": []}
+            "number": number,
+            "html_url": f"https://github.com/{repository}/issues/{number}",
+            "user": self.accounts[by],
+            "state": "open",
+            "state_reason": None,
+            "labels": [{"name": label} for label in labels],
+            "created_at": at,
+            "closed_at": None,
+            "timeline": [],
+        }
 
     def add_commit(self, repository, by, message, *, at="2026-01-10T12:00:00Z", committer=None):
         """Push a commit to the default branch. As on GitHub, "Fixes #4" in its message closes issue 4.
         by is None for an author whose email belongs to no account."""
-        sha = hashlib.sha1(f"{repository} {by} {message} {at} {len(self.commits)}".encode()).hexdigest()
+        sha = hashlib.sha1(
+            f"{repository} {by} {message} {at} {len(self.commits)}".encode()
+        ).hexdigest()
         self.commits[repository, sha] = {
-            "sha": sha, "html_url": f"https://github.com/{repository}/commit/{sha}",
-            "author": self.accounts.get(by), "committer": self.accounts[committer or by],
+            "sha": sha,
+            "html_url": f"https://github.com/{repository}/commit/{sha}",
+            "author": self.accounts.get(by),
+            "committer": self.accounts[committer or by],
             "commit": {"message": message, "author": {"date": at}, "committer": {"date": at}},
-            "repository": {"full_name": repository}}
+            "repository": {"full_name": repository},
+        }
         for number in re.findall(r"\bFixes #(\d+)", message):
             self.close_issue(repository, int(number), by=committer or by, at=at, commit_sha=sha)
         return sha
@@ -59,17 +78,35 @@ class FakeGitHub:
     def merge_pull(self, repository, number, *, by, body, at="2026-01-10T12:00:00Z"):
         """Merge a pull request with a commit that names the same issues."""
         self.pulls[repository, number] = {
-            "number": number, "html_url": f"https://github.com/{repository}/pull/{number}", "user": self.accounts[by],
-            "state": "closed", "merged": True, "merged_at": at, "closed_at": at, "created_at": at, "updated_at": at,
-            "merge_commit_sha": self.add_commit(repository, by, body, at=at), "body": body, "pull_request": {},
-            "base": {"ref": "main", "repo": self.repositories[repository]}}
+            "number": number,
+            "html_url": f"https://github.com/{repository}/pull/{number}",
+            "user": self.accounts[by],
+            "state": "closed",
+            "merged": True,
+            "merged_at": at,
+            "closed_at": at,
+            "created_at": at,
+            "updated_at": at,
+            "merge_commit_sha": self.add_commit(repository, by, body, at=at),
+            "body": body,
+            "pull_request": {},
+            "base": {"ref": "main", "repo": self.repositories[repository]},
+        }
 
     def close_issue(self, repository, number, *, by, at, commit_sha=None):
         issue = self.issues[repository, number]
         issue.update(state="closed", state_reason="completed", closed_at=at)
-        issue["timeline"].append({
-            "event": "closed", "id": self.new_id(), "created_at": at, "actor": self.accounts[by], "commit_id": commit_sha,
-            "commit_url": commit_sha and f"https://api.github.com/repos/{repository}/commits/{commit_sha}"})
+        issue["timeline"].append(
+            {
+                "event": "closed",
+                "id": self.new_id(),
+                "created_at": at,
+                "actor": self.accounts[by],
+                "commit_id": commit_sha,
+                "commit_url": commit_sha
+                and f"https://api.github.com/repos/{repository}/commits/{commit_sha}",
+            }
+        )
 
     # What FixLog reads.
 
@@ -89,7 +126,12 @@ class FakeGitHub:
             return self.accounts[names[0]]
         repository_name, below_repository = "/".join(names[:2]), names[2:]
         repository = self.repositories.get(repository_name)
-        if collection != "repos" or repository is None or repository["private"] and not self.token_reads_private:
+        if (
+            collection != "repos"
+            or repository is None
+            or repository["private"]
+            and not self.token_reads_private
+        ):
             raise NotPublicOnGitHub(f"GitHub returned HTTP 404 for {repository_name}.")
         if not below_repository:
             return repository
@@ -97,42 +139,73 @@ class FakeGitHub:
         if artifact_type == "commits":
             newest_sha = [sha for name, sha in self.commits if name == repository_name][-1]
             if ident != "main" and (repository_name, ident) not in self.commits:
-                raise NotPublicOnGitHub(f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}.")
+                raise NotPublicOnGitHub(
+                    f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}."
+                )
             return self.commits[repository_name, newest_sha if ident == "main" else ident]
         if artifact_type == "compare":
             sha = ident.split("...")[0]
-            return {"status": "ahead", "base_commit": {"sha": sha}, "merge_base_commit": {"sha": sha}}
+            return {
+                "status": "ahead",
+                "base_commit": {"sha": sha},
+                "merge_base_commit": {"sha": sha},
+            }
         artifacts = {"issues": self.issues, "pulls": self.pulls}[artifact_type]
         if (repository_name, int(ident)) not in artifacts:
-            raise NotPublicOnGitHub(f"GitHub returned HTTP 404 for {repository_name}/{artifact_type}/{ident}.")
+            raise NotPublicOnGitHub(
+                f"GitHub returned HTTP 404 for {repository_name}/{artifact_type}/{ident}."
+            )
         artifact = artifacts[repository_name, int(ident)]
         return artifact["timeline"] if below_repository[2:] == ["timeline"] else artifact
 
     def search_page(self, endpoint, query):
         terms = re.findall(r'(\S+?):((?:"[^"]*",?)+|\S+)', query["q"])
         artifacts = self.commits if endpoint == "commits" else {**self.issues, **self.pulls}
-        matches = [artifact for (repository_name, _), artifact in artifacts.items()
-                   if all(self.fits(repository_name, artifact, name, value) for name, value in terms)]
+        matches = [
+            artifact
+            for (repository_name, _), artifact in artifacts.items()
+            if all(self.fits(repository_name, artifact, name, value) for name, value in terms)
+        ]
         end = min(int(query["page"]) * RESULTS_PER_PAGE, SEARCH_RESULT_CAP)
-        return ({"total_count": len(matches), "incomplete_results": False,
-                 "items": matches[int(query["page"]) * RESULTS_PER_PAGE - RESULTS_PER_PAGE:end]},
-                end < min(len(matches), SEARCH_RESULT_CAP))
+        return (
+            {
+                "total_count": len(matches),
+                "incomplete_results": False,
+                "items": matches[int(query["page"]) * RESULTS_PER_PAGE - RESULTS_PER_PAGE : end],
+            },
+            end < min(len(matches), SEARCH_RESULT_CAP),
+        )
 
     def fits(self, repository_name, artifact, term, value):
         repository = self.repositories[repository_name]
         if term == "repo":
             return not repository["private"] and repository_name == value
         if term == "user":
-            return not repository["private"] and not repository["fork"] and repository_name.split("/")[0] == value
+            return (
+                not repository["private"]
+                and not repository["fork"]
+                and repository_name.split("/")[0] == value
+            )
         if term == "author":
             account = artifact.get("author") or artifact.get("user")
             return account is not None and account["login"] == value
         if term == "is":
-            return {"public": not repository["private"], "issue": "timeline" in artifact, "pr": "pull_request" in artifact,
-                    "closed": artifact.get("state") == "closed"}[value]
+            return {
+                "public": not repository["private"],
+                "issue": "timeline" in artifact,
+                "pr": "pull_request" in artifact,
+                "closed": artifact.get("state") == "closed",
+            }[value]
         if term == "reason":
             return artifact["state_reason"] == value
         if term == "label":
-            return any(f'"{label["name"].lower()}"' in value.lower().split(",") for label in artifact["labels"])
-        date = artifact["commit"]["author"]["date"] if term == "author-date" else artifact[f"{term}_at"]
+            return any(
+                f'"{label["name"].lower()}"' in value.lower().split(",")
+                for label in artifact["labels"]
+            )
+        date = (
+            artifact["commit"]["author"]["date"]
+            if term == "author-date"
+            else artifact[f"{term}_at"]
+        )
         return date is not None and date[:10] >= value.removeprefix(">=")

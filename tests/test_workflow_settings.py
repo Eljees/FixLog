@@ -14,9 +14,17 @@ WORKFLOW_PATH = ".github/workflows/fixlog.yml"
 
 
 def workflow_text(values, *, cron="37 8 * * *", version="a" * 40):
-    lines = ["name: FixLog", "on:", "  schedule:", f"    - cron: '{cron}'", "jobs:", "  fixlog:",
-             f"    uses: jguida941/FixLog/.github/workflows/fixlog.yml@{version}", "    with:",
-             *(f"      {name}: {value}" for name, value in values.items())]
+    lines = [
+        "name: FixLog",
+        "on:",
+        "  schedule:",
+        f"    - cron: '{cron}'",
+        "jobs:",
+        "  fixlog:",
+        f"    uses: jguida941/FixLog/.github/workflows/fixlog.yml@{version}",
+        "    with:",
+        *(f"      {name}: {value}" for name, value in values.items()),
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -28,7 +36,7 @@ class WorkflowSettings(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.workflow = self.root/WORKFLOW_PATH
+        self.workflow = self.root / WORKFLOW_PATH
         self.workflow.parent.mkdir(parents=True)
         self.github = FakeGitHub()
         self.github.add_account("octo")
@@ -45,9 +53,17 @@ class WorkflowSettings(unittest.TestCase):
         """Run a command as the FixLog workflow does. GitHub hands over every input, as empty text when it isn't set."""
         if handed_over is None:
             self.workflow.write_text(workflow_text(values))
-            handed_over = json.dumps({"user": "", "repositories": "", "since": "", "bug_labels": "", **values})
-        with patch.dict("os.environ", {"FIXLOG_WORKFLOW_INPUTS": handed_over, "GITHUB_REPOSITORY_OWNER": owner,
-                                       "GITHUB_WORKFLOW_REF": f"{owner}/log/{WORKFLOW_PATH}@refs/heads/main"}):
+            handed_over = json.dumps(
+                {"user": "", "repositories": "", "since": "", "bug_labels": "", **values}
+            )
+        with patch.dict(
+            "os.environ",
+            {
+                "FIXLOG_WORKFLOW_INPUTS": handed_over,
+                "GITHUB_REPOSITORY_OWNER": owner,
+                "GITHUB_WORKFLOW_REF": f"{owner}/log/{WORKFLOW_PATH}@refs/heads/main",
+            },
+        ):
             return self.cli(*command, rc=rc)
 
     def records(self):
@@ -57,18 +73,20 @@ class WorkflowSettings(unittest.TestCase):
         return self.records()["counted"]
 
     def write_fixlog_json(self, **content):
-        (self.root/"fixlog.json").write_text(json.dumps({"version": 1, "entries": [], "exclude": [], **content}))
+        (self.root / "fixlog.json").write_text(
+            json.dumps({"version": 1, "entries": [], "exclude": [], **content})
+        )
 
     def test_without_any_value_the_log_covers_its_owners_public_repositories(self):
         self.on_github("sync")
         self.on_github("check")
         self.assertEqual(self.counted(), ["octo/compass#4", "octo/lamp#4"])
-        self.assertFalse((self.root/"fixlog.json").exists())
+        self.assertFalse((self.root / "fixlog.json").exists())
 
     def test_the_readme_links_only_to_files_that_the_log_has(self):
         def linked_files():
-            files = re.findall(r"\]\((?!https://)([^)]+)\)", (self.root/"README.md").read_text())
-            self.assertEqual([name for name in files if not (self.root/name).is_file()], [])
+            files = re.findall(r"\]\((?!https://)([^)]+)\)", (self.root / "README.md").read_text())
+            self.assertEqual([name for name in files if not (self.root / name).is_file()], [])
             return files
 
         self.on_github("sync")
@@ -80,16 +98,21 @@ class WorkflowSettings(unittest.TestCase):
     def test_the_values_of_the_workflow_are_used(self):
         self.github.add_issue("octo/lamp", 5, by="octo", labels=("defect",))
         self.github.add_commit("octo/lamp", "octo", "Fixes #5", at="2026-02-01T12:00:00Z")
-        for values, expected in (({"repositories": "octo/lamp"}, ["octo/lamp#4"]),
-                                 ({"repositories": "octo/lamp, https://github.com/Octo/Compass"}, ["octo/compass#4", "octo/lamp#4"]),
-                                 ({"repositories": "octo/lamp\nocto/compass\n"}, ["octo/compass#4", "octo/lamp#4"]),
-                                 ({"repositories": "guild/*", "user": "@Octo"}, ["guild/bridge#4"]),
-                                 ({"since": "2026-01-15"}, []),
-                                 ({"bug_labels": "bug, Defect"}, ["octo/compass#4", "octo/lamp#4", "octo/lamp#5"])):
+        for values, expected in (
+            ({"repositories": "octo/lamp"}, ["octo/lamp#4"]),
+            (
+                {"repositories": "octo/lamp, https://github.com/Octo/Compass"},
+                ["octo/compass#4", "octo/lamp#4"],
+            ),
+            ({"repositories": "octo/lamp\nocto/compass\n"}, ["octo/compass#4", "octo/lamp#4"]),
+            ({"repositories": "guild/*", "user": "@Octo"}, ["guild/bridge#4"]),
+            ({"since": "2026-01-15"}, []),
+            ({"bug_labels": "bug, Defect"}, ["octo/compass#4", "octo/lamp#4", "octo/lamp#5"]),
+        ):
             with self.subTest(values=values):
                 self.on_github("sync", **values)
                 self.assertEqual(self.counted(), expected)
-                (self.root/"data/records.json").unlink()
+                (self.root / "data/records.json").unlink()
 
     def test_a_computer_uses_the_values_that_github_handed_over(self):
         for values in ({}, {"repositories": "octo/lamp"}):
@@ -104,7 +127,14 @@ class WorkflowSettings(unittest.TestCase):
         self.on_github("sync")
         before = self.outputs()
         self.workflow.write_text(workflow_text({"repositories": "octo/lamp"}))
-        for command in (("check",), ("build",), ("sync",), ("review",), ("today",), ("exclude", "octo/lamp#4")):
+        for command in (
+            ("check",),
+            ("build",),
+            ("sync",),
+            ("review",),
+            ("today",),
+            ("exclude", "octo/lamp#4"),
+        ):
             with self.subTest(command=command):
                 self.assertIn(f"{WORKFLOW_PATH} has changed", self.cli(*command, rc=2))
         self.assertEqual(self.outputs(), before)
@@ -121,7 +151,10 @@ class WorkflowSettings(unittest.TestCase):
     def test_a_setting_in_both_files_has_to_agree(self):
         self.write_fixlog_json(repositories=["octo/lamp"])
         self.on_github("sync", repositories="octo/lamp")
-        self.assertIn('"repositories" has one value', self.on_github("sync", rc=2, repositories="octo/compass"))
+        self.assertIn(
+            '"repositories" has one value',
+            self.on_github("sync", rc=2, repositories="octo/compass"),
+        )
         self.on_github("sync", repositories="octo/lamp")
         self.write_fixlog_json(repositories=["octo/lamp"], since="2026-01-01")
         self.cli("check")
@@ -132,7 +165,7 @@ class WorkflowSettings(unittest.TestCase):
         self.on_github("sync")
         self.cli("add", "octo/lamp#4", "--title", "The lamp flickered")
         self.cli("exclude", "octo/compass#4")
-        fixlog_json = json.loads((self.root/"fixlog.json").read_text())
+        fixlog_json = json.loads((self.root / "fixlog.json").read_text())
         self.assertEqual(sorted(fixlog_json), ["entries", "exclude", "version"])
         self.on_github("sync")
         self.assertIn(b"The lamp flickered", self.outputs()[1])
@@ -146,8 +179,11 @@ class WorkflowSettings(unittest.TestCase):
         self.assertEqual(self.counted(), ["guild/bridge#4"])
 
     def test_a_computer_without_any_settings_says_where_they_can_come_from(self):
-        for content, expected in ((None, "There is no fixlog.json here."), ({}, 'has no "user" and "repositories"'),
-                                  ({"user": "octo"}, 'has no "repositories"')):
+        for content, expected in (
+            (None, "There is no fixlog.json here."),
+            ({}, 'has no "user" and "repositories"'),
+            ({"user": "octo"}, 'has no "repositories"'),
+        ):
             with self.subTest(content=content):
                 if content is not None:
                     self.write_fixlog_json(**content)
@@ -182,11 +218,17 @@ class WorkflowSettings(unittest.TestCase):
     def test_damaged_saved_values_are_refused(self):
         self.on_github("sync")
         records = self.records()
-        for damage in ({"path": "../secret.yml"}, {"fingerprint": "short"}, {"owner": "Not a login"}, {"values": []},
-                       {"values": {"month": "12"}}, {"extra": 1}):
+        for damage in (
+            {"path": "../secret.yml"},
+            {"fingerprint": "short"},
+            {"owner": "Not a login"},
+            {"values": []},
+            {"values": {"month": "12"}},
+            {"extra": 1},
+        ):
             with self.subTest(damage=damage):
                 damaged = {**records, "workflow": {**records["workflow"], **damage}}
-                (self.root/"data/records.json").write_text(json.dumps(damaged))
+                (self.root / "data/records.json").write_text(json.dumps(damaged))
                 self.cli("check", rc=2)
 
 

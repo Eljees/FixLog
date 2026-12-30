@@ -9,7 +9,14 @@ import json
 import os
 import re
 
-from .model import is_login, need, need_fields, normalize_github_login, normalize_repository_name, validated_config
+from .model import (
+    is_login,
+    need,
+    need_fields,
+    normalize_github_login,
+    normalize_repository_name,
+    validated_config,
+)
 
 SCHEDULE_OR_VERSION_LINE = re.compile(r"\s*(?:-\s+)?(?:cron|uses):")
 
@@ -21,7 +28,9 @@ def split_list(text, separators):
 # How the text of each value under "with:" becomes the setting of the same name in fixlog.json.
 SETTING_PARSERS = {
     "user": normalize_github_login,
-    "repositories": lambda text: [normalize_repository_name(name) for name in split_list(text, r"[\s,]+")],
+    "repositories": lambda text: [
+        normalize_repository_name(name) for name in split_list(text, r"[\s,]+")
+    ],
     "since": str.strip,
     "bug_labels": lambda text: split_list(text, r"[,\n]"),
 }
@@ -30,18 +39,26 @@ SETTING_PARSERS = {
 def fingerprint(workflow_file):
     """A hash of the workflow file without its schedule and versions, since a new one of those isn't a new setting."""
     lines = workflow_file.read_text(encoding="utf-8").splitlines()
-    settings_text = "\n".join(line.rstrip() for line in lines if not SCHEDULE_OR_VERSION_LINE.match(line))
+    settings_text = "\n".join(
+        line.rstrip() for line in lines if not SCHEDULE_OR_VERSION_LINE.match(line)
+    )
     return hashlib.sha256(settings_text.encode()).hexdigest()
 
 
 def workflow_record_from_inputs(root, workflow_inputs):
     """What the records keep of a run on GitHub: the workflow file, the account that owns the log, and the values set."""
-    input_texts = {name: text for name, text in json.loads(workflow_inputs).items() if text not in ("", None)}
+    input_texts = {
+        name: text for name, text in json.loads(workflow_inputs).items() if text not in ("", None)
+    }
     for name in input_texts:
         need(name in SETTING_PARSERS, f'The workflow sets "{name}", which isn\'t a FixLog setting.')
     path = os.environ["GITHUB_WORKFLOW_REF"].split("@")[0].split("/", 2)[2]
-    return {"path": path, "fingerprint": fingerprint(root/path), "owner": os.environ["GITHUB_REPOSITORY_OWNER"].lower(),
-            "values": {name: SETTING_PARSERS[name](text) for name, text in input_texts.items()}}
+    return {
+        "path": path,
+        "fingerprint": fingerprint(root / path),
+        "owner": os.environ["GITHUB_REPOSITORY_OWNER"].lower(),
+        "values": {name: SETTING_PARSERS[name](text) for name, text in input_texts.items()},
+    }
 
 
 def saved_workflow_record(root, records):
@@ -51,14 +68,21 @@ def saved_workflow_record(root, records):
         return None
     need_fields(workflow_record, ("path", "fingerprint", "owner", "values"))
     path, values = workflow_record["path"], workflow_record["values"]
-    need(isinstance(path, str) and re.fullmatch(r"\.github/workflows/[^/\\]+\.ya?ml", path)
-         and is_login(workflow_record["owner"]) and isinstance(values, dict) and set(values) <= set(SETTING_PARSERS),
-         "Invalid saved workflow settings.")
-    if not (root/path).is_file():
+    need(
+        isinstance(path, str)
+        and re.fullmatch(r"\.github/workflows/[^/\\]+\.ya?ml", path)
+        and is_login(workflow_record["owner"])
+        and isinstance(values, dict)
+        and set(values) <= set(SETTING_PARSERS),
+        "Invalid saved workflow settings.",
+    )
+    if not (root / path).is_file():
         return None
-    need(fingerprint(root/path) == workflow_record["fingerprint"],
-         f"{path} has changed since the run on GitHub that made these records. "
-         "Push it, let GitHub run it and pull the result.")
+    need(
+        fingerprint(root / path) == workflow_record["fingerprint"],
+        f"{path} has changed since the run on GitHub that made these records. "
+        "Push it, let GitHub run it and pull the result.",
+    )
     return workflow_record
 
 
@@ -71,16 +95,34 @@ def settings_in_force(root, fixlog_json, records):
     if workflow_inputs is None:
         workflow_record = saved_workflow_record(root, records)
     else:
-        workflow_record = workflow_record_from_inputs(root, workflow_inputs) if workflow_inputs else None
-    config = {"version": 1, "entries": [], "exclude": []} if fixlog_json is None else dict(fixlog_json)
+        workflow_record = (
+            workflow_record_from_inputs(root, workflow_inputs) if workflow_inputs else None
+        )
+    config = (
+        {"version": 1, "entries": [], "exclude": []} if fixlog_json is None else dict(fixlog_json)
+    )
     if workflow_record:
         for name, value in workflow_record["values"].items():
-            need(config.setdefault(name, value) == value, f'"{name}" has one value in '
-                 f"{workflow_record['path']} and another in fixlog.json. Keep the right one and delete the other.")
+            need(
+                config.setdefault(name, value) == value,
+                f'"{name}" has one value in '
+                f"{workflow_record['path']} and another in fixlog.json. Keep the right one and delete the other.",
+            )
         config.setdefault("user", workflow_record["owner"])
         config.setdefault("repositories", [workflow_record["owner"] + "/*"])
     missing = " and ".join(f'"{name}"' for name in ("user", "repositories") if name not in config)
-    need(not missing, ("There is no fixlog.json here." if fixlog_json is None else f"fixlog.json has no {missing}.")
-         + " If a workflow file holds the settings, let GitHub run it once and pull the result."
-         + (" If not, create fixlog.json with fixlog init, or by hand as GUIDE.md shows." if fixlog_json is None else ""))
+    need(
+        not missing,
+        (
+            "There is no fixlog.json here."
+            if fixlog_json is None
+            else f"fixlog.json has no {missing}."
+        )
+        + " If a workflow file holds the settings, let GitHub run it once and pull the result."
+        + (
+            " If not, create fixlog.json with fixlog init, or by hand as GUIDE.md shows."
+            if fixlog_json is None
+            else ""
+        ),
+    )
     return validated_config(config), workflow_record
