@@ -159,14 +159,46 @@ class Layout(unittest.TestCase):
         )
         self.assertNotIn("example.com", self.readme(layout="list"))
 
-    def test_the_guide_shows_an_entry_that_looks_like_the_ones_in_a_list(self):
-        look = (
-            r"\*\*[^*]+\*\* · [A-Z][a-z]{2} \d+, \d{4}<br>[^<]+<br>\[Issue #\d+\]\(\S+\) · "
-            r"\[PR #\d+\]\(\S+\) · \[Regression test\]\(\S+\)"
-        )
-        [shown_entry] = re.findall(r"(?m)^> (.+<br>.+)$", GUIDE.read_text(encoding="utf-8"))
-        self.assertRegex(shown_entry, f"^{look}$")
-        self.assertTrue([entry for entry in self.listed_entries() if re.fullmatch(look, entry)])
+    def test_the_guide_shows_one_fix_as_a_table_and_as_a_list_the_way_fixlog_writes_them(self):
+        repository = "jguida941/dijkstra-dashboard"
+        issue, pull = f"{repository}#6", f"{repository}!16"
+        merge_commit = "c9d1b4b1716781076e5abb51271a5fe4b579dd98"
+        self.config |= {
+            "user": "jguida941",
+            "repositories": [repository],
+            "exclude": [],
+            "entries": [
+                {
+                    "title": "A* could select a more expensive route at small coordinate scales",
+                    "issue": issue,
+                    "implementations": [{"ref": pull, "relation": "full"}],
+                    "regression_tests": [
+                        {
+                            "implementation": pull,
+                            "revision": merge_commit,
+                            "path": "tests/core/test_astar_order.py",
+                            "lines": [27, 44],
+                        }
+                    ],
+                }
+            ],
+        }
+        facts = {"author_id": 1, "own": True, "date": "2026-12-16"}
+        self.snapshot |= {
+            "auto": {},
+            "repos": {repository: {"id": 1, "fork": False, "default_tip": merge_commit}},
+            "items": {
+                issue: {**facts, "state": "closed"},
+                pull: {**facts, "state": "merged-default", "sha": merge_commit},
+            },
+        }
+        guide = GUIDE.read_text(encoding="utf-8")
+        [section] = re.findall(r"(?ms)^### More about `layout`\n(.+?)^### ", guide)
+        [table] = re.findall(r"(?ms)^\*\*`layout: table`\*\*.+?\n\n(\|.+?)\n\n", section)
+        [entry] = re.findall(r"(?ms)^\*\*`layout: list`\*\*.+?\n\n> (.+?)\n\n", section)
+        self.assertIn(f"## History\n\n{table}\n\n<details>", self.readme(layout="table"))
+        self.assertEqual([entry], self.listed_entries())
+        self.assertIn(table.splitlines()[-1], (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_another_layout_is_refused(self):
         for value in ("grid", "List", "", "table ", None, True, ["list"], {}):

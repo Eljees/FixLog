@@ -75,11 +75,19 @@ With `issue_titles: true`, your README shows words that other people may have wr
 
 ### More about `layout`
 
-With `layout: list`, a fix looks like this:
+This is the same fix in both looks.
+
+**`layout: table`** is also what you get if you leave the setting out:
+
+| Date | Project | Problem | Fix | Test |
+| --- | --- | --- | --- | --- |
+| 2026‑12‑16 | dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
+
+**`layout: list`** gives it three short lines:
 
 > **dijkstra-dashboard** · Dec 16, 2026<br>A\* could select a more expensive route at small coordinate scales<br>[Issue #6](https://github.com/jguida941/dijkstra-dashboard/issues/6) · [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) · [Regression test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44)
 
-If a bug has no finished fix yet, you see a [label](HOW-IT-WORKS.md#what-each-label-means) such as `Proposed` or `Reverted` in place of the fix. The table does the same.
+If a bug has no finished fix yet, both show a [label](HOW-IT-WORKS.md#what-each-label-means) such as `Proposed` or `Reverted` in place of the fix.
 
 ### When your log updates
 
