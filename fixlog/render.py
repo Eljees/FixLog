@@ -63,7 +63,8 @@ def render(config, snapshot, has_fixlog_json=True):
         lines.append("</details>")
         lines += monthly_activity(rows)
     else:
-        lines.append("No curated entries yet. Discover contributions, then record the defect each change addressed.")
+        lines.append("No bugs listed yet. FixLog adds a bug when GitHub shows which of your changes closed it. "
+                     "You can also add one yourself.")
     return "\n".join(lines).rstrip() + "\n"
 
 
