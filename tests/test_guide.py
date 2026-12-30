@@ -32,7 +32,7 @@ def heading_anchors(markdown):
 class Guide(unittest.TestCase):
     def setUp(self):
         [self.whole_workflow] = code_blocks("yaml", README)
-        [self.job_with_own_steps] = code_blocks("yaml", GUIDE)
+        [self.every_setting, self.job_with_own_steps] = code_blocks("yaml", GUIDE)
 
     def test_the_workflow_is_one_short_file_that_only_calls_fixlog(self):
         self.assertLessEqual(len(self.whole_workflow.splitlines()), 20)
@@ -47,8 +47,8 @@ class Guide(unittest.TestCase):
         [paths] = re.findall(r"(?m)^    paths: \[(.+)\]$", self.whole_workflow)
         self.assertEqual(paths.split(", "), ["fixlog.json", ".github/workflows/fixlog.yml"])
 
-    def test_the_workflow_shows_every_setting_with_a_value_that_works(self):
-        shown_values = dict(re.findall(r"(?m)^      (?:# )?(\w+): (.+)$", self.whole_workflow))
+    def test_the_example_shows_every_setting_with_a_value_that_works(self):
+        shown_values = dict(re.findall(r"(?m)^  (\w+): (.+)$", self.every_setting))
         self.assertEqual(set(shown_values), set(SETTING_PARSERS))
         validated_config(
             {
@@ -58,6 +58,10 @@ class Guide(unittest.TestCase):
                 **{name: SETTING_PARSERS[name](text) for name, text in shown_values.items()},
             }
         )
+
+    def test_a_setting_of_the_workflow_is_one_that_the_example_shows_too(self):
+        [setting] = re.findall(r"(?m)^    with:\n  ( +\w+: .+)\n\Z", self.whole_workflow)
+        self.assertIn(f"\n  {setting.strip()}\n", self.every_setting)
 
     def test_the_table_explains_every_setting(self):
         self.assertEqual(set(re.findall(r"(?m)^\| `(\w+)` \|", GUIDE)), set(SETTING_PARSERS))

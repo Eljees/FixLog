@@ -18,7 +18,7 @@ from .model import (
     validated_config,
 )
 
-SCHEDULE_OR_VERSION_LINE = re.compile(r"\s*(?:-\s+)?(?:cron|uses):")
+SCHEDULE_OR_VERSION_LINE = re.compile(r"\s*(?:-\s+)?(?:cron|timezone|uses):")
 
 
 def split_list(text, separators):
