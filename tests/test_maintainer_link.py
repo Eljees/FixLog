@@ -96,6 +96,50 @@ class MaintainerLinks(unittest.TestCase):
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), saved)
 
+    def test_a_malformed_event_field_stops_the_sync_and_keeps_the_saved_credit(self):
+        self.assert_report(self.observe())
+        saved = self.outputs()
+        mention, reference, comment, close = self.api.events
+        pull_request = mention["source"]["issue"]
+        comment["user"] = dict(comment["user"])  # The close names the same account in an answer of its own.
+        missing = object()
+        for event_part, field, extra_malformed in (
+                (mention, "source", (None, missing)), (mention["source"], "issue", ()),
+                (pull_request, "html_url", (None, missing)), (pull_request, "pull_request", ()),
+                (pull_request["pull_request"], "html_url", (missing,)),
+                (pull_request, "repository", ()), (pull_request["repository"], "id", (None, missing, "7")),
+                (reference, "commit_id", (missing,)), (reference, "commit_url", (missing,)),
+                (comment, "id", (None, missing, "95")), (comment, "user", (missing, {})),
+                (comment["user"], "id", (None, missing)), (comment["user"], "type", (None, missing)),
+                (comment, "author_association", (None, missing)), (comment, "html_url", (None, missing)),
+                (comment, "issue_url", (None, missing)), (comment, "body", ()),
+                (close, "commit_id", (missing,)), (close, "commit_url", (missing,)),
+                (close, "actor", (missing, {}, {"id": None}))):
+            for value in (False, 5.5, [], [event_part[field]], *extra_malformed):
+                with (self.subTest(event=event_part.get("event"), field=field, value=value),
+                      patch.dict(event_part, {field: value})):
+                    if value is missing:
+                        del event_part[field]
+                    self.assertIn("Malformed", self.cli("sync", rc=2))
+                    self.assertEqual(self.outputs(), saved)
+        self.assert_report(self.observe())
+
+    def test_what_github_may_leave_out_of_an_event_ends_the_credit_without_stopping_the_sync(self):
+        mention, reference, comment, close = self.api.events
+        pull_request = mention["source"]["issue"]
+        for event_part, field, may_be_missing in (
+                (mention["source"], "issue", True), (pull_request, "pull_request", True),
+                (pull_request["pull_request"], "html_url", False), (pull_request, "repository", True),
+                (reference, "commit_id", False), (reference, "commit_url", False),
+                (comment, "user", False), (comment, "body", True), (close, "actor", False)):
+            for left_out in ("null", "missing") if may_be_missing else ("null",):
+                with self.subTest(event=event_part.get("event"), field=field, left_out=left_out):
+                    self.assert_report(self.observe())
+                    with patch.dict(event_part, {field: None}):
+                        if left_out == "missing":
+                            del event_part[field]
+                        self.assertNotIn(ISSUE, self.observe().get("auto", {}))
+
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])

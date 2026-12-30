@@ -103,9 +103,21 @@ class LocalRefresh:
         (self.job / "data/records.json").write_text('{"changed": true}\n')
         (self.job / "README.md").write_text("Refreshed view\n")
 
-    def stage_unrelated_file(self):
-        (self.job / "unrelated.txt").write_text("Staged by an earlier step of the caller's workflow\n")
-        self.git("add", "unrelated.txt", cwd=self.job)
+    def commit_unrelated_file(self):
+        (self.writer / "tracked.txt").write_text("Committed before the workflow runs\n")
+        self.git("add", "tracked.txt", cwd=self.writer)
+        self.git("commit", "-m", "Add a file that FixLog doesn't own", cwd=self.writer)
+        self.git("push", cwd=self.writer)
+        self.git("pull", cwd=self.job)
+        self.original = self.remote_head()
+
+    def stage_unrelated_files(self):
+        """An earlier step of the caller's workflow stages a new and a changed file, then edits both again."""
+        self.commit_unrelated_file()
+        for name in ("tracked.txt", "new.txt"):
+            (self.job / name).write_text(f"{name} as staged by an earlier step\n")
+            self.git("add", name, cwd=self.job)
+            (self.job / name).write_text(f"{name} as edited after that\n")
 
     def path_with_git_push(self, command):
         """Return a PATH on which `git push` runs this command first."""
@@ -186,23 +198,36 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                                   cwd=self.job).splitlines(), ["README.md", "data/records.json"])
         self.assertFalse(self.git("ls-files", "--", "unrelated", cwd=self.job))
 
+    def assert_unrelated_files_unchanged(self):
+        """Neither unrelated file's committed, staged or working-tree content is another than before the refresh."""
+        self.assertEqual(self.git("ls-tree", "--name-only", "HEAD", "--", "new.txt", "tracked.txt", cwd=self.job),
+                         "tracked.txt")
+        self.assertEqual(self.git("show", "HEAD:tracked.txt", cwd=self.job), "Committed before the workflow runs")
+        for name in ("tracked.txt", "new.txt"):
+            self.assertEqual(self.git("show", f":{name}", cwd=self.job), f"{name} as staged by an earlier step")
+            self.assertEqual((self.job / name).read_text(), f"{name} as edited after that\n")
+
     def assert_only_generated_files_published(self):
         self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
         self.assertEqual(self.git("diff", "--name-only", self.original, "HEAD", cwd=self.job).splitlines(),
                          ["README.md", "data/records.json"])
-        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+        for name in ("README.md", "data/records.json"):
+            generated = (self.job / name).read_text().strip()
+            self.assertEqual(self.git("show", f"HEAD:{name}", cwd=self.job), generated)
+            self.assertEqual(self.git("show", f":{name}", cwd=self.job), generated)
+        self.assert_unrelated_files_unchanged()
 
     def test_a_file_staged_by_an_earlier_step_is_not_published_without_a_refresh(self):
-        self.stage_unrelated_file()
+        self.stage_unrelated_files()
         self.assert_ok(self.check_checkout())
         result = self.commit_generated_files()
         self.assert_ok(result)
         self.assertIn("No generated changes to publish", result.stdout)
         self.assertEqual(self.remote_head(), self.original)
-        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+        self.assert_unrelated_files_unchanged()
 
     def test_a_file_staged_by_an_earlier_step_is_not_published_with_a_refresh(self):
-        self.stage_unrelated_file()
+        self.stage_unrelated_files()
         self.assert_ok(self.check_checkout())
         self.generate()
         self.assert_ok(self.commit_generated_files())
@@ -212,9 +237,7 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.git("rm", "README.md", "data/records.json", cwd=self.writer)
         self.git("commit", "-m", "A log before its first refresh", cwd=self.writer)
         self.git("push", cwd=self.writer)
-        self.git("pull", cwd=self.job)
-        self.original = self.remote_head()
-        self.stage_unrelated_file()
+        self.stage_unrelated_files()
         self.assert_ok(self.check_checkout())
         (self.job / "data").mkdir(exist_ok=True)
         self.generate()
