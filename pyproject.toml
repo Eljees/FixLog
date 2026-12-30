@@ -17,3 +17,6 @@ fixlog = "fixlog.cli:main"
 
 [tool.setuptools]
 packages = ["fixlog"]
+
+[tool.black]
+line-length = 100

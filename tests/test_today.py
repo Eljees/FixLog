@@ -14,7 +14,7 @@ from fixlog.render import render
 
 REPO, FORK = "octo/project", "octo/fork"
 DAY, LATER = "2026-01-01", "2026-02-03"
-DIRECT, REFERENCED = REPO + "@" + "a"*40, REPO + "@" + "b"*40
+DIRECT, REFERENCED = REPO + "@" + "a" * 40, REPO + "@" + "b" * 40
 
 
 class Today(unittest.TestCase):
@@ -22,42 +22,63 @@ class Today(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        (self.root/"data").mkdir()
+        (self.root / "data").mkdir()
         self.state = {
-            "version": 1, "user": "octo", "user_id": 7, "verified": {}, "items": {},
-            "repos": {REPO: {"id": 23, "fork": False, "default_tip": "f"*40},
-                      FORK: {"id": 24, "fork": True, "default_tip": "e"*40}},
-            "candidates": [REPO+"!99"],
+            "version": 1,
+            "user": "octo",
+            "user_id": 7,
+            "verified": {},
+            "items": {},
+            "repos": {
+                REPO: {"id": 23, "fork": False, "default_tip": "f" * 40},
+                FORK: {"id": 24, "fork": True, "default_tip": "e" * 40},
+            },
+            "candidates": [REPO + "!99"],
         }
-        self.config = {"version": 1, "user": "octo", "repositories": [REPO, FORK],
-                       "entries": [], "exclude": [REPO+"#9"]}
-        self.observe(REPO+"!1", "merged-default")
-        self.observe(REPO+"!3", "merged-default", date=LATER)
-        self.observe(REPO+"!4", "merged-default", own=False)
-        self.observe(REPO+"!5", "merged-default")
-        self.observe(REPO+"!6", "merged-not-contained")
-        self.observe(REPO+"!7", "merged-default")
-        self.observe(REPO+"!8", "merged-default", own=False)
-        self.observe(REPO+"!9", "merged-default")
-        self.observe(REPO+"!10", "merged-other")
-        self.observe(FORK+"!11", "merged-default")
+        self.config = {
+            "version": 1,
+            "user": "octo",
+            "repositories": [REPO, FORK],
+            "entries": [],
+            "exclude": [REPO + "#9"],
+        }
+        self.observe(REPO + "!1", "merged-default")
+        self.observe(REPO + "!3", "merged-default", date=LATER)
+        self.observe(REPO + "!4", "merged-default", own=False)
+        self.observe(REPO + "!5", "merged-default")
+        self.observe(REPO + "!6", "merged-not-contained")
+        self.observe(REPO + "!7", "merged-default")
+        self.observe(REPO + "!8", "merged-default", own=False)
+        self.observe(REPO + "!9", "merged-default")
+        self.observe(REPO + "!10", "merged-other")
+        self.observe(FORK + "!11", "merged-default")
         self.observe(DIRECT, "default")
         self.observe(REFERENCED, "default")
-        self.issue(REPO+"#1", "First qualifying defect", self.link(REPO+"!1"), self.link(REPO+"!3"))
-        self.issue(REPO+"#2", "Second qualifying defect", self.link(REPO+"!1"),
-                   self.link(REFERENCED, "reference"), state="reopened")
-        self.issue(REPO+"#4", "Another author", self.link(REPO+"!4"))
-        self.issue(REPO+"#5", "Partial", self.link(REPO+"!5", "partial"))
-        self.issue(REPO+"#6", "Historical only", self.link(REPO+"!6"))
-        self.issue(REPO+"#7", "Reverted", dict(self.link(REPO+"!7"), reverted_by=REPO+"!8"))
-        self.issue(REPO+"#9", "Excluded", self.link(REPO+"!9"))
-        self.issue(REPO+"#10", "Another branch", self.link(REPO+"!10"))
-        self.issue(REPO+"#11", "Closed report only")
-        self.issue(FORK+"#1", "Fork only", self.link(FORK+"!11"))
-        self.config["entries"].append({"change": DIRECT, "title": "Direct commit",
-                                       "implementations": [self.link(DIRECT)]})
+        self.issue(
+            REPO + "#1", "First qualifying defect", self.link(REPO + "!1"), self.link(REPO + "!3")
+        )
+        self.issue(
+            REPO + "#2",
+            "Second qualifying defect",
+            self.link(REPO + "!1"),
+            self.link(REFERENCED, "reference"),
+            state="reopened",
+        )
+        self.issue(REPO + "#4", "Another author", self.link(REPO + "!4"))
+        self.issue(REPO + "#5", "Partial", self.link(REPO + "!5", "partial"))
+        self.issue(REPO + "#6", "Historical only", self.link(REPO + "!6"))
+        self.issue(REPO + "#7", "Reverted", dict(self.link(REPO + "!7"), reverted_by=REPO + "!8"))
+        self.issue(REPO + "#9", "Excluded", self.link(REPO + "!9"))
+        self.issue(REPO + "#10", "Another branch", self.link(REPO + "!10"))
+        self.issue(REPO + "#11", "Closed report only")
+        self.issue(FORK + "#1", "Fork only", self.link(FORK + "!11"))
+        self.config["entries"].append(
+            {"change": DIRECT, "title": "Direct commit", "implementations": [self.link(DIRECT)]}
+        )
         self.save()
-        (self.root/"README.md").write_text("Personal notes; the read-only command does not need these.")
+        (self.root / "README.md").write_text(
+            "Personal notes; the read-only command does not need these."
+        )
 
     def link(self, key, relation="full"):
         return {"ref": key, "relation": relation}
@@ -65,7 +86,7 @@ class Today(unittest.TestCase):
     def observe(self, key, state, *, own=True, date=DAY):
         row = {"state": state, "date": date, "own": own, "author_id": 7 if own else 8}
         if "@" in key or state.startswith("merged-"):
-            row["sha"] = key.split("@")[1] if "@" in key else "d"*40
+            row["sha"] = key.split("@")[1] if "@" in key else "d" * 40
         self.state["items"][key] = row
 
     def issue(self, key, title, *links, state="closed"):
@@ -73,40 +94,56 @@ class Today(unittest.TestCase):
         self.config["entries"].append({"issue": key, "title": title, "implementations": links})
 
     def save(self):
-        (self.root/"fixlog.json").write_text(json.dumps(self.config))
-        (self.root/"data"/"records.json").write_text(json.dumps(self.state))
+        (self.root / "fixlog.json").write_text(json.dumps(self.config))
+        (self.root / "data" / "records.json").write_text(json.dumps(self.state))
 
     def today(self, *args, rc=0):
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err), patch(
-            "fixlog.cli.GitHub", side_effect=AssertionError("today must be offline")
-        ), patch("fixlog.cli.writer_lock", side_effect=AssertionError("today must not take the writer lock")):
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            patch("fixlog.cli.GitHub", side_effect=AssertionError("today must be offline")),
+            patch(
+                "fixlog.cli.writer_lock",
+                side_effect=AssertionError("today must not take the writer lock"),
+            ),
+        ):
             self.assertEqual(main(["--root", str(self.root), "today", *args]), rc, err.getvalue())
         return out.getvalue() if rc == 0 else err.getvalue()
 
     def files(self):
-        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        return {
+            str(p.relative_to(self.root)): p.read_bytes()
+            for p in self.root.rglob("*")
+            if p.is_file()
+        }
 
     def test_dated_readback_uses_true_subjects_and_preserves_shared_pr(self):
         before = self.files()
-        self.assertEqual(self.today("--date", DAY).splitlines(), [
-            f"Recorded fix activity for {DAY} UTC (saved observations):",
-            REPO+"#1 | First qualifying defect (issue closed)",
-            "  PR merge date: "+REPO+"!1",
-            REPO+"#2 | Second qualifying defect (issue reopened)",
-            "  PR merge date: "+REPO+"!1",
-            DIRECT+" | Direct commit",
-            "  Committer date, not landing date: "+DIRECT,
-        ])
-        self.assertEqual(self.today("--date", LATER).splitlines(), [
-            f"Recorded fix activity for {LATER} UTC (saved observations):",
-            REPO+"#1 | First qualifying defect (issue closed)",
-            "  PR merge date: "+REPO+"!3",
-        ])
+        self.assertEqual(
+            self.today("--date", DAY).splitlines(),
+            [
+                f"Recorded fix activity for {DAY} UTC (saved observations):",
+                REPO + "#1 | First qualifying defect (issue closed)",
+                "  PR merge date: " + REPO + "!1",
+                REPO + "#2 | Second qualifying defect (issue reopened)",
+                "  PR merge date: " + REPO + "!1",
+                DIRECT + " | Direct commit",
+                "  Committer date, not landing date: " + DIRECT,
+            ],
+        )
+        self.assertEqual(
+            self.today("--date", LATER).splitlines(),
+            [
+                f"Recorded fix activity for {LATER} UTC (saved observations):",
+                REPO + "#1 | First qualifying defect (issue closed)",
+                "  PR merge date: " + REPO + "!3",
+            ],
+        )
         self.assertEqual(before, self.files())
 
     def test_dashboard_counts_each_eligible_record_once_at_its_latest_date(self):
-        c = validated_config(json.loads((self.root/"fixlog.json").read_bytes()))
+        c = validated_config(json.loads((self.root / "fixlog.json").read_bytes()))
         state = self.state
         need_snapshot_for(c, state)
         c["entries"][0]["title"] += " | literal"
@@ -121,9 +158,15 @@ class Today(unittest.TestCase):
             self.assertIn(f"| {month} | 1 |", three)
         busy_month = json.loads(json.dumps(third))
         for number in range(100, 113):
-            busy_month["items"][f"{REPO}!{number}"] = dict(third["items"][REPO+"!3"])
-            busy_month["items"][f"{REPO}#{number}"] = dict(third["items"][REPO+"#1"])
-            c["entries"].append({"issue": f"{REPO}#{number}", "title": "One of many", "implementations": [self.link(f"{REPO}!{number}")]})
+            busy_month["items"][f"{REPO}!{number}"] = dict(third["items"][REPO + "!3"])
+            busy_month["items"][f"{REPO}#{number}"] = dict(third["items"][REPO + "#1"])
+            c["entries"].append(
+                {
+                    "issue": f"{REPO}#{number}",
+                    "title": "One of many",
+                    "implementations": [self.link(f"{REPO}!{number}")],
+                }
+            )
         self.assertRegex(render(c, busy_month), r"\| 2026-01 \| 1 \| `█+` \|")
         del c["entries"][-13:]
         self.assertIn("3 recorded fixes** across 1 public project.", doc)
@@ -141,11 +184,16 @@ class Today(unittest.TestCase):
         self.assertNotIn("fixlog review", doc)
 
     def test_older_still_credited_test_is_not_shown_beside_a_different_newer_fix(self):
-        config = json.loads((self.root/"fixlog.json").read_bytes())
+        config = json.loads((self.root / "fixlog.json").read_bytes())
         e = config["entries"][0]
         path = "tests/test_first.py"
-        e.update(test_source={"change": REPO+"!1", "revision": self.state["items"][REPO+"!1"]["sha"]},
-                 tests=[path])
+        e.update(
+            test_source={
+                "change": REPO + "!1",
+                "revision": self.state["items"][REPO + "!1"]["sha"],
+            },
+            tests=[path],
+        )
         text = render(validated_config(config), self.state)
         table, notes = text.split("<details>", 1)
         self.assertNotIn(path, table)
@@ -161,7 +209,7 @@ class Today(unittest.TestCase):
                 self.assertIn("YYYY-MM-DD", self.today("--date", bad, rc=2))
 
     def test_missing_saved_implementation_is_not_an_empty_or_partial_day(self):
-        del self.state["items"][REPO+"!3"]
+        del self.state["items"][REPO + "!3"]
         self.save()
         before = self.files()
         error = self.today("--date", DAY, rc=2)

@@ -10,9 +10,30 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .closing import closing_commit_sha, discover_links, issues_after_closing_words, issue_timeline, mentioned_issues
-from .model import (NotPublicOnGitHub, Problem, SHA_PATTERN, bug_labels, entry_refs, entry_subject, github_url, is_login,
-                    is_repository_name, is_tracked, need, ref_parts, utc_day, utc_moment, wildcard_owner)
+from .closing import (
+    closing_commit_sha,
+    discover_links,
+    issues_after_closing_words,
+    issue_timeline,
+    mentioned_issues,
+)
+from .model import (
+    NotPublicOnGitHub,
+    Problem,
+    SHA_PATTERN,
+    bug_labels,
+    entry_refs,
+    entry_subject,
+    github_url,
+    is_login,
+    is_repository_name,
+    is_tracked,
+    need,
+    ref_parts,
+    utc_day,
+    utc_moment,
+    wildcard_owner,
+)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -28,7 +49,10 @@ def description_of_request(path):
         repository = "/".join(parts[2:4])
         if is_repository_name(repository):
             artifact = parts[4] if len(parts) > 4 else ""
-            if re.fullmatch(r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40})", artifact):
+            if re.fullmatch(
+                r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40})",
+                artifact,
+            ):
                 return f"{repository}/{artifact}"
             return repository
     if endpoint in ("/search/issues", "/search/commits"):
@@ -50,8 +74,11 @@ class GitHub:
     def get(self, path):
         need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
         request_description = description_of_request(path)
-        headers = {"User-Agent": "FixLog/0.1", "Accept": "application/vnd.github+json",
-                   "X-GitHub-Api-Version": "2022-11-28"}
+        headers = {
+            "User-Agent": "FixLog/0.1",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
         token = os.getenv("FIXLOG_GITHUB_TOKEN")
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -59,22 +86,32 @@ class GitHub:
             request = urllib.request.Request("https://api.github.com" + path, headers=headers)
             with self._client.open(request, timeout=30) as response:
                 data = response.read(16 * 1024 * 1024 + 1)
-                need(len(data) <= 16 * 1024 * 1024,
-                     f"GitHub response too large for {request_description}; nothing was published.")
-                has_next_page = any(re.search(r';\s*rel="next"(?:;|$)', part.strip())
-                                    for part in response.headers.get("Link", "").split(","))
+                need(
+                    len(data) <= 16 * 1024 * 1024,
+                    f"GitHub response too large for {request_description}; nothing was published.",
+                )
+                has_next_page = any(
+                    re.search(r';\s*rel="next"(?:;|$)', part.strip())
+                    for part in response.headers.get("Link", "").split(",")
+                )
                 return json.loads(data), has_next_page
         except urllib.error.HTTPError as error:
             status_message = f"GitHub returned HTTP {error.code} for {request_description}"
             if error.code in (301, 404, 410) or error.code == 422 and "/commits/" in path:
                 raise NotPublicOnGitHub(status_message + ".") from None
             if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
-                raise Problem(f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
-                              "Try again later"
-                              + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")) from None
-            raise Problem(status_message + "; check public access, rate limit or configuration.") from None
+                raise Problem(
+                    f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
+                    "Try again later"
+                    + ("." if token else ", or set FIXLOG_GITHUB_TOKEN for a higher limit.")
+                ) from None
+            raise Problem(
+                status_message + "; check public access, rate limit or configuration."
+            ) from None
         except (OSError, ValueError, http.client.HTTPException) as error:
-            raise Problem(f"Unable to read a complete GitHub response for {request_description}.") from error
+            raise Problem(
+                f"Unable to read a complete GitHub response for {request_description}."
+            ) from error
 
 
 def public_repository(api, repository):
@@ -82,10 +119,18 @@ def public_repository(api, repository):
     answer, _ = api.get("/repos/" + repository)
     if isinstance(answer, dict) and answer.get("private") is True:
         raise NotPublicOnGitHub(f"{repository} is private.")
-    need(isinstance(answer, dict) and answer.get("private") is False and answer.get("visibility") == "public"
-         and str(answer.get("full_name")).lower() == repository and type(answer.get("id")) is int
-         and answer["id"] > 0 and type(answer.get("fork")) is bool and isinstance(answer.get("default_branch"), str)
-         and bool(answer["default_branch"]), "Public repository identity or visibility could not be confirmed.")
+    need(
+        isinstance(answer, dict)
+        and answer.get("private") is False
+        and answer.get("visibility") == "public"
+        and str(answer.get("full_name")).lower() == repository
+        and type(answer.get("id")) is int
+        and answer["id"] > 0
+        and type(answer.get("fork")) is bool
+        and isinstance(answer.get("default_branch"), str)
+        and bool(answer["default_branch"]),
+        "Public repository identity or visibility could not be confirmed.",
+    )
     return answer
 
 
@@ -100,17 +145,27 @@ def author_id(answer, kind):
     account = answer[field]
     if account is None or kind == "@" and account == {}:
         return None
-    need(isinstance(account, dict) and type(account.get("id")) is int and account["id"] > 0,
-         "Missing the GitHub numeric author identity.")
+    need(
+        isinstance(account, dict) and type(account.get("id")) is int and account["id"] > 0,
+        "Missing the GitHub numeric author identity.",
+    )
     return account["id"]
 
 
 def user_id_of(api, login):
     account, _ = api.get("/users/" + login)
-    need(not isinstance(account, dict) or account.get("type") != "Organization",
-         f'"{login}" is an organization, and FixLog lists one person\'s fixes. Set "user" to that person\'s login.')
-    need(isinstance(account, dict) and str(account.get("login")).lower() == login and account.get("type") == "User"
-         and type(account.get("id")) is int and account["id"] > 0, "Unable to establish the profile account identity.")
+    need(
+        not isinstance(account, dict) or account.get("type") != "Organization",
+        f'"{login}" is an organization, and FixLog lists one person\'s fixes. Set "user" to that person\'s login.',
+    )
+    need(
+        isinstance(account, dict)
+        and str(account.get("login")).lower() == login
+        and account.get("type") == "User"
+        and type(account.get("id")) is int
+        and account["id"] > 0,
+        "Unable to establish the profile account identity.",
+    )
     return account["id"]
 
 
@@ -119,12 +174,19 @@ def complete_search(api, endpoint, query, sort):
     items_by_url = {}
     total_count = None
     for page in range(1, 11):
-        parameters = urllib.parse.urlencode({"q": query, "sort": sort, "order": "asc", "per_page": 100, "page": page})
+        parameters = urllib.parse.urlencode(
+            {"q": query, "sort": sort, "order": "asc", "per_page": 100, "page": page}
+        )
         answer, has_next_page = api.get(f"/search/{endpoint}?{parameters}")
-        need(isinstance(answer, dict) and answer.get("incomplete_results") is False
-             and type(answer.get("total_count")) is int and 0 <= answer["total_count"] < 1000
-             and isinstance(answer.get("items"), list) and len(answer["items"]) <= 100,
-             "Search incomplete or at the API result cap; narrow 'since' and retry. History was not replaced.")
+        need(
+            isinstance(answer, dict)
+            and answer.get("incomplete_results") is False
+            and type(answer.get("total_count")) is int
+            and 0 <= answer["total_count"] < 1000
+            and isinstance(answer.get("items"), list)
+            and len(answer["items"]) <= 100,
+            "Search incomplete or at the API result cap; narrow 'since' and retry. History was not replaced.",
+        )
         if total_count is None:
             total_count = answer["total_count"]
         need(total_count == answer["total_count"], "Search changed during pagination; retry.")
@@ -132,7 +194,10 @@ def complete_search(api, endpoint, query, sort):
             need(isinstance(item, dict), "Malformed search item.")
             items_by_url[str(item.get("html_url")).lower()] = item
         if not has_next_page:
-            need(len(items_by_url) == total_count, "Incomplete search pagination; history was not replaced.")
+            need(
+                len(items_by_url) == total_count,
+                "Incomplete search pagination; history was not replaced.",
+            )
             return items_by_url
         need(bool(answer["items"]), "Empty intermediate search page.")
     raise Problem("Search pagination exceeded the supported bound.")
@@ -147,8 +212,10 @@ def search_scope(source):
 def found_repository(artifact_url, source):
     """The repository in a found item's address, which has to be one that the search asked for."""
     repository = "/".join(artifact_url.removeprefix("https://github.com/").split("/")[:2])
-    need(is_repository_name(repository) and is_tracked(repository, [source]),
-         "Search returned a repository that wasn't asked for.")
+    need(
+        is_repository_name(repository) and is_tracked(repository, [source]),
+        "Search returned a repository that wasn't asked for.",
+    )
     return repository
 
 
@@ -159,28 +226,45 @@ def search(api, source, user, user_id, kind, since):
     date_term = {"@": "author-date", "#": "created", "!": "updated"}[kind]
     if since:
         extra_terms += f" {date_term}:>={since}"
-    items_by_url = complete_search(api, "commits" if searches_commits else "issues",
-                                   f"{search_scope(source)} author:{user}{extra_terms}", date_term)
+    items_by_url = complete_search(
+        api,
+        "commits" if searches_commits else "issues",
+        f"{search_scope(source)} author:{user}{extra_terms}",
+        date_term,
+    )
     text_by_ref = {}
     for artifact_url, item in items_by_url.items():
         repository = found_repository(artifact_url, source)
         if searches_commits:
             sha_or_number = item.get("sha")
-            need(isinstance(sha_or_number, str) and SHA_PATTERN.fullmatch(sha_or_number), "Invalid commit result.")
+            need(
+                isinstance(sha_or_number, str) and SHA_PATTERN.fullmatch(sha_or_number),
+                "Invalid commit result.",
+            )
             commit_repository = item.get("repository")
-            need(isinstance(commit_repository, dict) and str(commit_repository.get("full_name")).lower() == repository,
-                 "Wrong repository in commit search.")
+            need(
+                isinstance(commit_repository, dict)
+                and str(commit_repository.get("full_name")).lower() == repository,
+                "Wrong repository in commit search.",
+            )
         else:
             number = item.get("number")
-            need(type(number) is int and number > 0 and ("pull_request" in item) == (kind == "!"),
-                 "Mismatched issue or pull request result.")
+            need(
+                type(number) is int and number > 0 and ("pull_request" in item) == (kind == "!"),
+                "Mismatched issue or pull request result.",
+            )
             sha_or_number = str(number)
         ref = repository + kind + sha_or_number
-        need(artifact_url == github_url(ref) and author_id(item, kind) == user_id,
-             "Search returned a different artifact or author; retry.")
+        need(
+            artifact_url == github_url(ref) and author_id(item, kind) == user_id,
+            "Search returned a different artifact or author; retry.",
+        )
         commit = item.get("commit")
-        text_by_ref[ref] = item.get("body") if not searches_commits else (
-            commit.get("message") if isinstance(commit, dict) else None)
+        text_by_ref[ref] = (
+            item.get("body")
+            if not searches_commits
+            else (commit.get("message") if isinstance(commit, dict) else None)
+        )
     return text_by_ref
 
 
@@ -194,30 +278,45 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
     labels = ",".join(f'"{label}"' for label in sorted(allowed_bug_labels))
     closed_since = f" closed:>={since}" if since else ""
     closed_bugs = complete_search(
-        api, "issues", f"{search_scope(source)} is:issue is:closed reason:completed label:{labels}{closed_since}",
-        "created")
+        api,
+        "issues",
+        f"{search_scope(source)} is:issue is:closed reason:completed label:{labels}{closed_since}",
+        "created",
+    )
     issues_and_commits = []
     for artifact_url, item in sorted(closed_bugs.items()):
         repository = found_repository(artifact_url, source)
         issue = f"{repository}#{item.get('number')}"
-        need(artifact_url == github_url(issue), "Search returned a different artifact or author; retry.")
+        need(
+            artifact_url == github_url(issue),
+            "Search returned a different artifact or author; retry.",
+        )
         try:
             latest_close, _, _ = issue_timeline(api, issue)
-            closing_sha = latest_close and closing_commit_sha(repository, latest_close, utc_moment(item.get("closed_at")))
+            closing_sha = latest_close and closing_commit_sha(
+                repository, latest_close, utc_moment(item.get("closed_at"))
+            )
             if not closing_sha:
                 continue
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
         except NotPublicOnGitHub:
             continue  # Moved, deleted or made private since GitHub built its search index.
         if author_id(commit, "@") == user_id and issue in issues_after_closing_words(
-                repository, commit["commit"].get("message")):
+            repository, commit["commit"].get("message")
+        ):
             issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
     return issues_and_commits
 
 
 def default_branch_tip(api, repository, repository_facts):
-    commit, _ = api.get(f"/repos/{repository}/commits/" + urllib.parse.quote(repository_facts["default_branch"], safe=""))
-    need(isinstance(commit.get("sha"), str) and SHA_PATTERN.fullmatch(commit["sha"]), "Missing default branch tip.")
+    commit, _ = api.get(
+        f"/repos/{repository}/commits/"
+        + urllib.parse.quote(repository_facts["default_branch"], safe="")
+    )
+    need(
+        isinstance(commit.get("sha"), str) and SHA_PATTERN.fullmatch(commit["sha"]),
+        "Missing default branch tip.",
+    )
     return commit["sha"]
 
 
@@ -229,12 +328,20 @@ def is_on_default_branch(api, repository, repository_facts, sha, default_tips):
     if sha == tip:
         return True
     comparison, _ = api.get(f"/repos/{repository}/compare/{sha}...{tip}?per_page=1")
-    need(comparison["base_commit"]["sha"] == sha
-         and comparison.get("status") in ("ahead", "behind", "identical", "diverged"),
-         "Unable to compare implementation with the default branch.")
-    need(SHA_PATTERN.fullmatch(comparison["merge_base_commit"]["sha"]) is not None, "Incomplete ancestry evidence.")
+    need(
+        comparison["base_commit"]["sha"] == sha
+        and comparison.get("status") in ("ahead", "behind", "identical", "diverged"),
+        "Unable to compare implementation with the default branch.",
+    )
+    need(
+        SHA_PATTERN.fullmatch(comparison["merge_base_commit"]["sha"]) is not None,
+        "Incomplete ancestry evidence.",
+    )
     included = comparison["status"] in ("ahead", "identical")
-    need(included == (comparison["merge_base_commit"]["sha"] == sha), "Contradictory ancestry evidence.")
+    need(
+        included == (comparison["merge_base_commit"]["sha"] == sha),
+        "Contradictory ancestry evidence.",
+    )
     return included
 
 
@@ -249,13 +356,21 @@ def read_artifact(api, ref, user_id, repository_facts, default_tips, optional=Fa
     answer, _ = api.get(f"/repos/{repository}/{endpoint}/{number_or_sha}")
     if optional and kind == "#" and isinstance(answer, dict) and "pull_request" in answer:
         return None, None  # Issue and PR numbers share a namespace.
-    need(isinstance(answer, dict) and str(answer.get("html_url")).lower() == github_url(ref), "Wrong or missing artifact.")
+    need(
+        isinstance(answer, dict) and str(answer.get("html_url")).lower() == github_url(ref),
+        "Wrong or missing artifact.",
+    )
     if kind == "#":
         facts, details = issue_facts(answer, int(number_or_sha))
     elif kind == "!":
-        facts, details = pull_request_facts(api, answer, repository, int(number_or_sha), repository_facts, default_tips)
+        facts, details = pull_request_facts(
+            api, answer, repository, int(number_or_sha), repository_facts, default_tips
+        )
     else:
-        facts, details = commit_facts(api, answer, repository, number_or_sha, repository_facts, default_tips), {}
+        facts, details = (
+            commit_facts(api, answer, repository, number_or_sha, repository_facts, default_tips),
+            {},
+        )
     author = author_id(answer, kind)
     return {"own": author == user_id, "author_id": author, **facts}, details
 
@@ -271,43 +386,74 @@ def label_names(issue_answer):
 def issue_facts(answer, number):
     """What GitHub says about an issue. Its state reason may be null, or a new word that GitHub adds to its list."""
     state, state_reason = answer.get("state"), answer.get("state_reason")
-    need(answer.get("number") == number and "pull_request" not in answer and state in ("open", "closed"),
-         "Wrong issue identity or state.")
-    need(state_reason is None or isinstance(state_reason, str) and state_reason, "Malformed state reason of an issue.")
+    need(
+        answer.get("number") == number
+        and "pull_request" not in answer
+        and state in ("open", "closed"),
+        "Wrong issue identity or state.",
+    )
+    need(
+        state_reason is None or isinstance(state_reason, str) and state_reason,
+        "Malformed state reason of an issue.",
+    )
     if state == "open" and state_reason == "reopened":
         state = "reopened"
     date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
     return {"state": state, "date": date}, {
-        "reason": state_reason, "closed_at": answer.get("closed_at"), "labels": label_names(answer)}
+        "reason": state_reason,
+        "closed_at": answer.get("closed_at"),
+        "labels": label_names(answer),
+    }
 
 
 def commit_facts(api, answer, repository, sha, repository_facts, default_tips):
     need(answer.get("sha") == sha, "Commit identity mismatch.")
     on_default_branch = is_on_default_branch(api, repository, repository_facts, sha, default_tips)
-    return {"state": "default" if on_default_branch else "other", "date": utc_day(answer["commit"]["committer"]["date"]),
-            "sha": sha}
+    return {
+        "state": "default" if on_default_branch else "other",
+        "date": utc_day(answer["commit"]["committer"]["date"]),
+        "sha": sha,
+    }
 
 
 def pull_request_facts(api, answer, repository, number, repository_facts, default_tips):
     base = answer["base"]
-    need(answer.get("number") == number and base["repo"]["id"] == repository_facts["id"]
-         and base["repo"]["full_name"].lower() == repository and isinstance(base.get("ref"), str)
-         and answer["state"] in ("open", "closed") and type(answer.get("merged")) is bool
-         and answer["merged"] == bool(answer["merged_at"]), "Pull request integration facts are incomplete.")
+    need(
+        answer.get("number") == number
+        and base["repo"]["id"] == repository_facts["id"]
+        and base["repo"]["full_name"].lower() == repository
+        and isinstance(base.get("ref"), str)
+        and answer["state"] in ("open", "closed")
+        and type(answer.get("merged")) is bool
+        and answer["merged"] == bool(answer["merged_at"]),
+        "Pull request integration facts are incomplete.",
+    )
     if not answer["merged"]:
         if answer["state"] == "open":
             return {"state": "open", "date": utc_day(answer["created_at"])}, {}
         return {"state": "closed-unmerged", "date": utc_day(answer["closed_at"])}, {}
     merge_sha = answer["merge_commit_sha"]
-    need(answer["state"] == "closed" and isinstance(merge_sha, str) and SHA_PATTERN.fullmatch(merge_sha),
-         "Merged PR lacks a valid revision.")
+    need(
+        answer["state"] == "closed"
+        and isinstance(merge_sha, str)
+        and SHA_PATTERN.fullmatch(merge_sha),
+        "Merged PR lacks a valid revision.",
+    )
     state = "merged-other"
     if base["ref"] == repository_facts["default_branch"]:
-        on_default_branch = is_on_default_branch(api, repository, repository_facts, merge_sha, default_tips)
+        on_default_branch = is_on_default_branch(
+            api, repository, repository_facts, merge_sha, default_tips
+        )
         state = "merged-default" if on_default_branch else "merged-not-contained"
     merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
-    return ({"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
-            {"merged_at": merged_at, "branch": base["ref"], "body": body if isinstance(body, str) else ""})
+    return (
+        {"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
+        {
+            "merged_at": merged_at,
+            "branch": base["ref"],
+            "body": body if isinstance(body, str) else "",
+        },
+    )
 
 
 def named_repository_facts(api, repository):
@@ -315,9 +461,11 @@ def named_repository_facts(api, repository):
     try:
         return public_repository(api, repository)
     except NotPublicOnGitHub:
-        raise Problem(f"{repository} isn't public under this name any more. If it was renamed, use the new name in the "
-                      "settings and entries. If it is gone or private, remove it and its entries. "
-                      "Nothing was changed.") from None
+        raise Problem(
+            f"{repository} isn't public under this name any more. If it was renamed, use the new name in the "
+            "settings and entries. If it is gone or private, remove it and its entries. "
+            "Nothing was changed."
+        ) from None
 
 
 def collect(api, config, previous=None):
@@ -325,8 +473,10 @@ def collect(api, config, previous=None):
     user = config["user"]
     previous = previous or {}
     user_id = user_id_of(api, user)
-    need(previous.get("user_id", user_id) == user_id,
-         "Profile login now identifies a different account; previous history was not replaced.")
+    need(
+        previous.get("user_id", user_id) == user_id,
+        "Profile login now identifies a different account; previous history was not replaced.",
+    )
     sources = config["repositories"]
     excluded_refs = set(config["exclude"])
     refs_in_entries = set()
@@ -335,18 +485,26 @@ def collect(api, config, previous=None):
             refs_in_entries |= entry_refs(entry)
     named_repositories = {source for source in sources if not wildcard_owner(source)}
     named_repositories |= {ref_parts(ref)[0] for ref in refs_in_entries}
-    facts_by_repository = {repository: named_repository_facts(api, repository)
-                           for repository in sorted(named_repositories)}
+    facts_by_repository = {
+        repository: named_repository_facts(api, repository)
+        for repository in sorted(named_repositories)
+    }
     found_refs = set()
-    possible_links = defaultdict(dict)  # For each issue, the changes to look at and whether they are named as closing it.
+    possible_links = defaultdict(
+        dict
+    )  # For each issue, the changes to look at and whether they are named as closing it.
     for source in sorted(sources):
         for kind in "#!" if wildcard_owner(source) else "#!@":
             for ref, text in search(api, source, user, user_id, kind, config.get("since")).items():
                 found_refs.add(ref)
                 for issue, says_it_closes in mentioned_issues(ref, text).items():
-                    possible_links[issue][ref] = says_it_closes or possible_links[issue].get(ref, False)
+                    possible_links[issue][ref] = says_it_closes or possible_links[issue].get(
+                        ref, False
+                    )
         if wildcard_owner(source):
-            for issue, commit in commits_that_closed_bugs(api, source, user_id, bug_labels(config), config.get("since")):
+            for issue, commit in commits_that_closed_bugs(
+                api, source, user_id, bug_labels(config), config.get("since")
+            ):
                 found_refs.add(commit)
                 possible_links[issue][commit] = True
     # Earlier credit is a reason to look again, not permission to keep it.
@@ -364,24 +522,45 @@ def collect(api, config, previous=None):
                 repository_facts = public_repository(api, repository)
                 if not repository_facts["fork"]:
                     facts_by_repository[repository] = repository_facts
-    snapshot = {"version": 1, "user": user, "user_id": user_id, "repos": {}, "items": {}, "candidates": []}
+    snapshot = {
+        "version": 1,
+        "user": user,
+        "user_id": user_id,
+        "repos": {},
+        "items": {},
+        "candidates": [],
+    }
     previous_repositories = previous.get("repos", {})
     for repository, repository_facts in facts_by_repository.items():
-        need(repository not in previous_repositories or previous_repositories[repository]["id"] == repository_facts["id"],
-             "Repository identity changed; review before replacing history.")
+        need(
+            repository not in previous_repositories
+            or previous_repositories[repository]["id"] == repository_facts["id"],
+            "Repository identity changed; review before replacing history.",
+        )
         snapshot["repos"][repository] = {name: repository_facts[name] for name in ("id", "fork")}
     # Earlier discoveries are historical candidates, not claims of present integration.
-    if previous.get("user_id") == user_id:  # Without a recorded account, nothing shows whose discoveries these are.
+    if (
+        previous.get("user_id") == user_id
+    ):  # Without a recorded account, nothing shows whose discoveries these are.
         found_refs.update(previous.get("candidates", []))
-    snapshot["candidates"] = sorted(ref for ref in found_refs - excluded_refs if ref_parts(ref)[0] in facts_by_repository)
+    snapshot["candidates"] = sorted(
+        ref for ref in found_refs - excluded_refs if ref_parts(ref)[0] in facts_by_repository
+    )
     default_tips, artifacts_read = {}, {}
 
     def read_once(ref, *, optional=False):
         if ref not in artifacts_read:
             repository_facts = facts_by_repository[ref_parts(ref)[0]]
-            facts, details = read_artifact(api, ref, user_id, repository_facts, default_tips, optional)
+            facts, details = read_artifact(
+                api, ref, user_id, repository_facts, default_tips, optional
+            )
             saved_facts = previous.get("items", {}).get(ref, {})
-            if facts and facts["state"] == "open" and "#" in ref and saved_facts.get("state") in ("closed", "reopened"):
+            if (
+                facts
+                and facts["state"] == "open"
+                and "#" in ref
+                and saved_facts.get("state") in ("closed", "reopened")
+            ):
                 facts["state"] = "reopened"
             artifacts_read[ref] = facts, details
         return artifacts_read[ref]
@@ -389,9 +568,19 @@ def collect(api, config, previous=None):
     for ref in sorted(refs_in_entries):
         snapshot["items"][ref], _ = read_once(ref)
     possible_links_in_read_repositories = {
-        issue: changes for issue, changes in possible_links.items() if ref_parts(issue)[0] in facts_by_repository}
+        issue: changes
+        for issue, changes in possible_links.items()
+        if ref_parts(issue)[0] in facts_by_repository
+    }
     credits, suggestions = discover_links(
-        api, config, facts_by_repository, user_id, previous_credits, possible_links_in_read_repositories, read_once)
+        api,
+        config,
+        facts_by_repository,
+        user_id,
+        previous_credits,
+        possible_links_in_read_repositories,
+        read_once,
+    )
     for issue, credit in credits.items():
         for ref in (issue, credit["ref"]):
             snapshot["items"][ref], _ = read_once(ref)
@@ -402,10 +591,17 @@ def collect(api, config, previous=None):
     for repository, first_facts in facts_by_repository.items():
         current_facts = public_repository(api, repository)
         if repository in default_tips:
-            need(default_branch_tip(api, repository, current_facts) == default_tips[repository],
-                 "Default branch moved during synchronization; retry.")
+            need(
+                default_branch_tip(api, repository, current_facts) == default_tips[repository],
+                "Default branch moved during synchronization; retry.",
+            )
             snapshot["repos"][repository]["default_tip"] = default_tips[repository]
-        need(all(current_facts[name] == first_facts[name] for name in ("id", "fork", "default_branch")),
-             "Public repository identity or default branch changed during synchronization.")
+        need(
+            all(
+                current_facts[name] == first_facts[name]
+                for name in ("id", "fork", "default_branch")
+            ),
+            "Public repository identity or default branch changed during synchronization.",
+        )
     need(user_id_of(api, user) == user_id, "Profile changed during synchronization; retry.")
     return snapshot

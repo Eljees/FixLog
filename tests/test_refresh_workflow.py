@@ -25,14 +25,25 @@ class ActionScript(unittest.TestCase):
         script = textwrap.dedent(action.split("      run: |\n", 1)[1].split("\n    - ", 1)[0])
         with tempfile.TemporaryDirectory() as folder:
             python3 = Path(folder) / "python3"
-            python3.write_text('#!/bin/bash\necho "$FIXLOG_GITHUB_TOKEN" >> "$TOKENS"\n'
-                               f'if [[ " $* " == *" sync "* ]]; then exit {sync_exit_code}; fi\n')
+            python3.write_text(
+                '#!/bin/bash\necho "$FIXLOG_GITHUB_TOKEN" >> "$TOKENS"\n'
+                f'if [[ " $* " == *" sync "* ]]; then exit {sync_exit_code}; fi\n'
+            )
             python3.chmod(0o755)
-            env = {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "TOKENS": f"{folder}/tokens",
-                   "GITHUB_ACTION_PATH": folder, "GITHUB_WORKSPACE": folder, "GITHUB_OUTPUT": f"{folder}/output"}
+            env = {
+                "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+                "TOKENS": f"{folder}/tokens",
+                "GITHUB_ACTION_PATH": folder,
+                "GITHUB_WORKSPACE": folder,
+                "GITHUB_OUTPUT": f"{folder}/output",
+            }
             # GitHub runs a step with `shell: bash` this way.
-            result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-                                    env={**env, **tokens}, capture_output=True, text=True)
+            result = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                env={**env, **tokens},
+                capture_output=True,
+                text=True,
+            )
             return result.returncode, (Path(folder) / "tokens").read_text().split()
 
     def test_a_refresh_that_stops_fails_the_step(self):
@@ -40,8 +51,11 @@ class ActionScript(unittest.TestCase):
         self.assertEqual(self.run_refresh_step(2, FIXLOG_WORKFLOW_TOKEN="workflow")[0], 2)
 
     def test_the_workflow_token_is_used_when_the_callers_own_is_missing_or_empty(self):
-        for own_token, used in (({}, "workflow"), ({"FIXLOG_GITHUB_TOKEN": ""}, "workflow"),
-                                ({"FIXLOG_GITHUB_TOKEN": "own"}, "own")):
+        for own_token, used in (
+            ({}, "workflow"),
+            ({"FIXLOG_GITHUB_TOKEN": ""}, "workflow"),
+            ({"FIXLOG_GITHUB_TOKEN": "own"}, "own"),
+        ):
             with self.subTest(own_token=own_token):
                 _, tokens = self.run_refresh_step(0, FIXLOG_WORKFLOW_TOKEN="workflow", **own_token)
                 self.assertEqual(set(tokens), {used})
@@ -52,14 +66,22 @@ class LocalRefresh:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.origin, self.writer, self.job = [self.root / name for name in ("origin.git", "writer", "job")]
+        self.origin, self.writer, self.job = [
+            self.root / name for name in ("origin.git", "writer", "job")
+        ]
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        self.env.update({
-            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "file", "LC_ALL": "C",
-            "GITHUB_REF": "refs/heads/main", "FIXLOG_DEFAULT_BRANCH": "main",
-            "GITHUB_WORKFLOW": "My log",
-        })
+        self.env.update(
+            {
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_ALLOW_PROTOCOL": "file",
+                "LC_ALL": "C",
+                "GITHUB_REF": "refs/heads/main",
+                "FIXLOG_DEFAULT_BRANCH": "main",
+                "GITHUB_WORKFLOW": "My log",
+            }
+        )
         self.git("init", "--bare", "--initial-branch=main", str(self.origin))
         self.git("clone", str(self.origin), str(self.writer))
         self.git("config", "user.name", "Fixture maintainer", cwd=self.writer)
@@ -74,15 +96,26 @@ class LocalRefresh:
         self.original = self.remote_head()
 
     def git(self, *args, cwd=None):
-        return subprocess.run(["git", *args], cwd=cwd or self.root, env=self.env, check=True,
-                              capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd or self.root,
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     def remote_head(self):
         return self.git("--git-dir", str(self.origin), "rev-parse", "HEAD")
 
     def step(self, mode, **overrides):
-        return subprocess.run(["bash", str(ROOT / "publish.sh"), mode], cwd=self.job,
-                              env={**self.env, **overrides}, capture_output=True, text=True)
+        return subprocess.run(
+            ["bash", str(ROOT / "publish.sh"), mode],
+            cwd=self.job,
+            env={**self.env, **overrides},
+            capture_output=True,
+            text=True,
+        )
 
     def check_checkout(self, **overrides):
         return self.step("check", **overrides)
@@ -123,14 +156,18 @@ class LocalRefresh:
         wrapper = self.root / "commands"
         wrapper.mkdir(exist_ok=True)
         script = wrapper / "git"
-        script.write_text(f'#!/bin/bash\nset -eu\nif [[ "$1" == push ]]; then\n  {command}\nfi\n'
-                          f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
+        script.write_text(
+            f'#!/bin/bash\nset -eu\nif [[ "$1" == push ]]; then\n  {command}\nfi\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        )
         script.chmod(0o755)
         return f"{wrapper}{os.pathsep}{self.env['PATH']}"
 
 
-@unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("git"),
-                     "workflow checks require Bash and Git")
+@unittest.skipUnless(
+    os.name == "posix" and shutil.which("bash") and shutil.which("git"),
+    "workflow checks require Bash and Git",
+)
 class WorkflowRefresh(LocalRefresh, unittest.TestCase):
     def assert_ok(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -147,14 +184,17 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
 
     def test_action_checks_before_the_sync_and_again_before_it_publishes(self):
         action = (ROOT / "action.yml").read_text()
-        check, sync, commit = [action.index(part) for part in ('publish.sh" check', " sync --changes-only", 'publish.sh" commit')]
+        check, sync, commit = [
+            action.index(part)
+            for part in ('publish.sh" check', " sync --changes-only", 'publish.sh" commit')
+        ]
         self.assertLess(check, sync)
         self.assertLess(sync, commit)
 
     def test_action_publishes_only_when_asked(self):
         action = (ROOT / "action.yml").read_text()
         self.assertIn('default: "false"', action)
-        steps = action[action.index("  steps:\n"):].split("\n    - ")[1:]
+        steps = action[action.index("  steps:\n") :].split("\n    - ")[1:]
         publishing = [step for step in steps if "publish.sh" in step]
         self.assertEqual(len(publishing), 2)
         for step in publishing:
@@ -162,16 +202,20 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
 
     def test_the_callable_workflow_hands_over_the_settings_that_fixlog_reads(self):
         workflow = CALLABLE_WORKFLOW.read_text()
-        inputs = workflow[workflow.index("    inputs:\n"):workflow.index("\npermissions:")]
+        inputs = workflow[workflow.index("    inputs:\n") : workflow.index("\npermissions:")]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), list(SETTING_PARSERS))
         self.assertEqual(inputs.count("description:"), len(SETTING_PARSERS))
         self.assertNotIn("required: true", inputs)
         self.assertIn("settings: ${{ toJSON(inputs) }}", workflow)
-        self.assertIn("FIXLOG_WORKFLOW_INPUTS: ${{ inputs.settings }}", (ROOT / "action.yml").read_text())
+        self.assertIn(
+            "FIXLOG_WORKFLOW_INPUTS: ${{ inputs.settings }}", (ROOT / "action.yml").read_text()
+        )
 
     def test_the_callable_workflow_runs_the_version_that_the_log_names(self):
-        self.assertIn("repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}\n",
-                      CALLABLE_WORKFLOW.read_text())
+        self.assertIn(
+            "repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}\n",
+            CALLABLE_WORKFLOW.read_text(),
+        )
 
     def test_current_noop_does_not_create_a_commit(self):
         self.assert_ok(self.check_checkout())
@@ -187,23 +231,37 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assert_ok(self.commit_generated_files())
         self.assertNotEqual(self.remote_head(), self.original)
         self.assertEqual(self.git("rev-parse", "HEAD^", cwd=self.job), self.original)
-        self.assertEqual(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD",
-                                  cwd=self.job).splitlines(), ["README.md", "data/records.json"])
+        self.assertEqual(
+            self.git(
+                "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD", cwd=self.job
+            ).splitlines(),
+            ["README.md", "data/records.json"],
+        )
         self.assertFalse(self.git("ls-files", "--", "unrelated", cwd=self.job))
 
     def assert_unrelated_files_unchanged(self):
         """Neither unrelated file's committed, staged or working-tree content is another than before the refresh."""
-        self.assertEqual(self.git("ls-tree", "--name-only", "HEAD", "--", "new.txt", "tracked.txt", cwd=self.job),
-                         "tracked.txt")
-        self.assertEqual(self.git("show", "HEAD:tracked.txt", cwd=self.job), "Committed before the workflow runs")
+        self.assertEqual(
+            self.git(
+                "ls-tree", "--name-only", "HEAD", "--", "new.txt", "tracked.txt", cwd=self.job
+            ),
+            "tracked.txt",
+        )
+        self.assertEqual(
+            self.git("show", "HEAD:tracked.txt", cwd=self.job), "Committed before the workflow runs"
+        )
         for name in ("tracked.txt", "new.txt"):
-            self.assertEqual(self.git("show", f":{name}", cwd=self.job), f"{name} as staged by an earlier step")
+            self.assertEqual(
+                self.git("show", f":{name}", cwd=self.job), f"{name} as staged by an earlier step"
+            )
             self.assertEqual((self.job / name).read_text(), f"{name} as edited after that\n")
 
     def assert_only_generated_files_published(self):
         self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
-        self.assertEqual(self.git("diff", "--name-only", self.original, "HEAD", cwd=self.job).splitlines(),
-                         ["README.md", "data/records.json"])
+        self.assertEqual(
+            self.git("diff", "--name-only", self.original, "HEAD", cwd=self.job).splitlines(),
+            ["README.md", "data/records.json"],
+        )
         for name in ("README.md", "data/records.json"):
             generated = (self.job / name).read_text().strip()
             self.assertEqual(self.git("show", f"HEAD:{name}", cwd=self.job), generated)
@@ -269,7 +327,9 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                 self.assertNotIn("Stale refresh", result.stderr)
 
     def test_origin_can_change_default_branch_without_changing_the_sha(self):
-        self.git("--git-dir", str(self.origin), "update-ref", "refs/heads/new-default", self.original)
+        self.git(
+            "--git-dir", str(self.origin), "update-ref", "refs/heads/new-default", self.original
+        )
         self.git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/new-default")
         result = self.check_checkout()
         self.assert_stale(result, self.original)
@@ -280,7 +340,13 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         for mode in ("missing", "unreachable"):
             with self.subTest(mode=mode):
                 if mode == "unreachable":
-                    self.git("remote", "set-url", "origin", str(self.root / "does-not-exist"), cwd=self.job)
+                    self.git(
+                        "remote",
+                        "set-url",
+                        "origin",
+                        str(self.root / "does-not-exist"),
+                        cwd=self.job,
+                    )
                 for step in (self.check_checkout, self.commit_generated_files):
                     result = step()
                     self.assertNotEqual(result.returncode, 0)
@@ -292,8 +358,12 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assert_ok(self.check_checkout())
         self.generate()
         competing = self.advance(push=False)
-        result = self.commit_generated_files(PATH=self.path_with_git_push(f"{shlex.quote(shutil.which('git'))} -C "
-                                                         f"{shlex.quote(str(self.writer))} push origin main"))
+        result = self.commit_generated_files(
+            PATH=self.path_with_git_push(
+                f"{shlex.quote(shutil.which('git'))} -C "
+                f"{shlex.quote(str(self.writer))} push origin main"
+            )
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("rejected", result.stderr)
         self.assertIn("Publication was not confirmed", result.stderr)
@@ -321,12 +391,16 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
 
     def test_a_push_without_write_access_names_the_permission(self):
         # Both errors were recorded on GitHub's runner: a read-only token, and a checkout without stored credentials.
-        for push_error in ("remote: Permission to octo/log.git denied to github-actions[bot].\n"
-                       "fatal: unable to access 'https://github.com/octo/log/': The requested URL returned error: 403",
-                       "fatal: could not read Username for 'https://github.com': No such device or address"):
+        for push_error in (
+            "remote: Permission to octo/log.git denied to github-actions[bot].\n"
+            "fatal: unable to access 'https://github.com/octo/log/': The requested URL returned error: 403",
+            "fatal: could not read Username for 'https://github.com': No such device or address",
+        ):
             with self.subTest(push_error=push_error):
                 self.generate()
-                result = self.commit_generated_files(PATH=self.path_with_git_push(f"echo {shlex.quote(push_error)} >&2; exit 128"))
+                result = self.commit_generated_files(
+                    PATH=self.path_with_git_push(f"echo {shlex.quote(push_error)} >&2; exit 128")
+                )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(push_error, result.stderr)
                 self.assertIn("contents: write", result.stderr)

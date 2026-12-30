@@ -3,8 +3,17 @@
 from copy import deepcopy
 import re
 
-from .model import (credited_changes, entry_subject, visible_entries, need, need_tracked_ref, ref_parts,
-                    tests_in_earlier_format, validated_config, validated_test_path)
+from .model import (
+    credited_changes,
+    entry_subject,
+    visible_entries,
+    need,
+    need_tracked_ref,
+    ref_parts,
+    tests_in_earlier_format,
+    validated_config,
+    validated_test_path,
+)
 
 GITHUB_LINK = re.compile(r"https://github\.com/([^/]+/[^/]+)/(issues|pull|commit)/([^/]+)(?:/)?\Z")
 KIND_BY_LINK_PART = {"issues": "#", "pull": "!", "commit": "@"}
@@ -37,17 +46,30 @@ def config_after_add(config, args, snapshot):
     """The settings with what the command says about one issue or change. Only --test needs a snapshot."""
     config = deepcopy(config)
     issue_or_change = ref_from_argument(args.target, config["repositories"])
-    need(issue_or_change not in config["exclude"],
-         "Restore the excluded subject with 'fixlog exclude TARGET --undo' before editing it.")
-    entry = next((entry for entry in config["entries"] if entry_subject(entry) == issue_or_change), None)
+    need(
+        issue_or_change not in config["exclude"],
+        "Restore the excluded subject with 'fixlog exclude TARGET --undo' before editing it.",
+    )
+    entry = next(
+        (entry for entry in config["entries"] if entry_subject(entry) == issue_or_change), None
+    )
     if entry is None:
         shown_entries = visible_entries(config, snapshot) if snapshot else ()
-        shown_title = next((shown_entry["title"] for shown_entry in shown_entries
-                            if entry_subject(shown_entry) == issue_or_change), None)
+        shown_title = next(
+            (
+                shown_entry["title"]
+                for shown_entry in shown_entries
+                if entry_subject(shown_entry) == issue_or_change
+            ),
+            None,
+        )
         title = args.title if args.title is not None else shown_title
         need(title is not None, "A new entry needs an explicit --title.")
-        entry = {"issue" if ref_parts(issue_or_change)[1] == "#" else "change": issue_or_change,
-                 "title": title, "implementations": []}
+        entry = {
+            "issue" if ref_parts(issue_or_change)[1] == "#" else "change": issue_or_change,
+            "title": title,
+            "implementations": [],
+        }
         config["entries"].append(entry)
     for name in DETAILS:
         if getattr(args, name) is not None:
@@ -56,39 +78,58 @@ def config_after_add(config, args, snapshot):
     for relation in RELATIONS:
         for value in getattr(args, relation):
             change = ref_from_argument(value, config["repositories"], "!@")
-            need(requested_relations.setdefault(change, relation) == relation,
-                 "Conflicting implementation relationships in one command.")
+            need(
+                requested_relations.setdefault(change, relation) == relation,
+                "Conflicting implementation relationships in one command.",
+            )
     links = {link["ref"]: link for link in entry["implementations"]}
     for change, relation in requested_relations.items():
         links.setdefault(change, {"ref": change})["relation"] = relation
     if len(links) > len(entry["implementations"]):
         entry["implementations"] = [links[change] for change in sorted(links)]
     if args.test:
-        shown_entry = next(shown_entry for shown_entry in visible_entries(config, snapshot)
-                           if entry_subject(shown_entry) == issue_or_change)
-        link_tests(entry, {validated_test_path(value) for value in args.test}, requested_relations,
-                   dict(credited_changes(shown_entry, snapshot)))
+        shown_entry = next(
+            shown_entry
+            for shown_entry in visible_entries(config, snapshot)
+            if entry_subject(shown_entry) == issue_or_change
+        )
+        link_tests(
+            entry,
+            {validated_test_path(value) for value in args.test},
+            requested_relations,
+            dict(credited_changes(shown_entry, snapshot)),
+        )
     return validated_config(config)
 
 
 def link_tests(entry, test_paths, requested_changes, facts_by_credited_change):
     """Add test paths to an entry, at the revision of the one credited change that they belong to."""
-    eligible_changes = [change for change in facts_by_credited_change
-                        if len(facts_by_credited_change) == 1 or change in requested_changes]
-    need(len(eligible_changes) == 1,
-         "Name the one credited change this test belongs to in the same command, "
-         "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.")
-    change, = eligible_changes
+    eligible_changes = [
+        change
+        for change in facts_by_credited_change
+        if len(facts_by_credited_change) == 1 or change in requested_changes
+    ]
+    need(
+        len(eligible_changes) == 1,
+        "Name the one credited change this test belongs to in the same command, "
+        "such as --full owner/repo!7 --test PATH. If none is credited yet, sync first.",
+    )
+    (change,) = eligible_changes
     test_source = {"change": change, "revision": facts_by_credited_change[change]["sha"]}
     existing_test_source = entry.get("test_source", test_source)
     change_already_tested = existing_test_source["change"]
-    need(existing_test_source == test_source or change_already_tested not in facts_by_credited_change
-         or facts_by_credited_change[change_already_tested]["sha"] != existing_test_source["revision"],
-         f"This record already links tests for {change_already_tested}; it can hold tests for one change.")
+    need(
+        existing_test_source == test_source
+        or change_already_tested not in facts_by_credited_change
+        or facts_by_credited_change[change_already_tested]["sha"]
+        != existing_test_source["revision"],
+        f"This record already links tests for {change_already_tested}; it can hold tests for one change.",
+    )
     tests_of_other_changes = []
     paths_in_earlier_format = set()
-    for regression_test, (tested_change, revision, path) in zip(entry.get("regression_tests", []),
-                                                                tests_in_earlier_format(entry)):
+    for regression_test, (tested_change, revision, path) in zip(
+        entry.get("regression_tests", []), tests_in_earlier_format(entry)
+    ):
         if {"change": tested_change, "revision": revision} == test_source:
             paths_in_earlier_format.add(path)
         elif path not in test_paths:

@@ -15,7 +15,7 @@ from tests import test_closing as fixture
 from tests.test_cli import REPO
 from tests.test_maintainer_link import MaintainerAPI
 
-RECORDED = json.loads((Path(__file__).parent/"recorded.json").read_text(encoding="utf-8"))
+RECORDED = json.loads((Path(__file__).parent / "recorded.json").read_text(encoding="utf-8"))
 
 
 class Recorded(unittest.TestCase):
@@ -37,8 +37,12 @@ class Recorded(unittest.TestCase):
         fake = MaintainerAPI()
         events = {event["event"]: event for event in fake.events}
         crossed = dict(events["cross-referenced"], created_at=events["closed"]["created_at"])
-        for name, fake_answer in (("issue", fake.issues[4]), ("pull", fake.pulls[9]),
-                             ("closed", events["closed"]), ("cross-referenced", crossed)):
+        for name, fake_answer in (
+            ("issue", fake.issues[4]),
+            ("pull", fake.pulls[9]),
+            ("closed", events["closed"]),
+            ("cross-referenced", crossed),
+        ):
             with self.subTest(name):
                 self.assert_same_shape(RECORDED[name], fake_answer, name)
 
@@ -51,29 +55,48 @@ class Recorded(unittest.TestCase):
 
         def answer_like_github(request, timeout):
             if not request.has_header("Authorization"):
-                raise HTTPError(request.full_url, used_up_limit["status"], "rate limit exceeded", headers, None)
-            fields = {"login": "octo", "id": 7, "type": "User"} if "/users/" in request.full_url else fixture.API().repo
+                raise HTTPError(
+                    request.full_url, used_up_limit["status"], "rate limit exceeded", headers, None
+                )
+            fields = (
+                {"login": "octo", "id": 7, "type": "User"}
+                if "/users/" in request.full_url
+                else fixture.API().repo
+            )
             response = io.BytesIO(json.dumps(fields).encode())
             response.headers = Message()
             return response
 
         with patch.object(api._client, "open", side_effect=answer_like_github):
             with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN="token"):
-                self.assertEqual((user_id_of(api, "octo"), public_repository(api, REPO)["id"]), (7, 23))
-            with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN=""), self.assertRaises(Problem) as stopped:
+                self.assertEqual(
+                    (user_id_of(api, "octo"), public_repository(api, REPO)["id"]), (7, 23)
+                )
+            with (
+                patch.dict("os.environ", FIXLOG_GITHUB_TOKEN=""),
+                self.assertRaises(Problem) as stopped,
+            ):
                 public_repository(api, REPO)
         self.assertIn("request limit is used up", str(stopped.exception))
         self.assertIn("FIXLOG_GITHUB_TOKEN", str(stopped.exception))
         # GitHub's documentation allows 429 for the same limit.
         too_many = HTTPError("https://api.github.com/x", 429, "Too Many Requests", headers, None)
-        with patch.object(api._client, "open", side_effect=too_many), self.assertRaises(Problem) as stopped:
+        with (
+            patch.object(api._client, "open", side_effect=too_many),
+            self.assertRaises(Problem) as stopped,
+        ):
             public_repository(api, REPO)
         self.assertIn("request limit is used up", str(stopped.exception))
 
     def test_a_commit_that_is_gone_is_a_missing_artifact(self):
         api, gone = GitHub(), RECORDED["commit that is gone"]
-        for path, expected in ((f"/repos/{REPO}/commits/{'a' * 40}", NotPublicOnGitHub), ("/search/issues?q=x", Problem)):
-            failure = HTTPError("https://api.github.com" + path, gone["status"], gone["message"], Message(), None)
+        for path, expected in (
+            (f"/repos/{REPO}/commits/{'a' * 40}", NotPublicOnGitHub),
+            ("/search/issues?q=x", Problem),
+        ):
+            failure = HTTPError(
+                "https://api.github.com" + path, gone["status"], gone["message"], Message(), None
+            )
             with self.subTest(path=path), patch.object(api._client, "open", side_effect=failure):
                 with self.assertRaises(Problem) as stopped:
                     api.get(path)
@@ -87,4 +110,4 @@ class Recorded(unittest.TestCase):
         self.api.pulls[9].update(merged_at=RECORDED["pull"]["merged_at"])
         self.api.events = [self.api.event(when=closed["created_at"])]
         self.cli("sync")
-        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"!9")
+        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO + "#4"]["ref"], REPO + "!9")

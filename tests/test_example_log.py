@@ -19,7 +19,10 @@ class ExampleLog(unittest.TestCase):
 
     def test_it_has_a_change_in_every_state_and_with_every_kind_of_link(self):
         readme = (EXAMPLE_LOG / "README.md").read_text(encoding="utf-8")
-        for text in [*RELATION_TEXTS.values(), *(state.description for state in CHANGE_STATES.values())]:
+        for text in [
+            *RELATION_TEXTS.values(),
+            *(state.description for state in CHANGE_STATES.values()),
+        ]:
             with self.subTest(text=text):
                 self.assertRegex(readme, rf"[:;] {text}[;.]")
 

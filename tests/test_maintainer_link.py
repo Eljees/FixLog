@@ -23,27 +23,47 @@ class MaintainerAPI(TimelineAPI):
         super().__init__()
         self.repo["default_branch"] = "primary"
         self.owner = {"login": "octo", "id": self.uid, "type": "User"}
-        self.issues[4].update(labels=[], closed_at=CLOCK+"10Z", state_reason="completed")
-        self.pulls[9].update(merged_at=CLOCK+"00Z", body="Refs #4.")
+        self.issues[4].update(labels=[], closed_at=CLOCK + "10Z", state_reason="completed")
+        self.pulls[9].update(merged_at=CLOCK + "00Z", body="Refs #4.")
         self.pulls[9]["base"]["ref"] = "primary"
         self.events = [
-            {"event": "cross-referenced", "source": {"type": "issue", "issue": {
-                "number": 9, "html_url": BASE+"/pull/9", "repository": {"id": self.repo["id"]},
-                "pull_request": {"html_url": BASE+"/pull/9"}}}},
-            {"event": "referenced", "commit_id": SHA, "commit_url": API_REPO+"/commits/"+SHA},
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "type": "issue",
+                    "issue": {
+                        "number": 9,
+                        "html_url": BASE + "/pull/9",
+                        "repository": {"id": self.repo["id"]},
+                        "pull_request": {"html_url": BASE + "/pull/9"},
+                    },
+                },
+            },
+            {"event": "referenced", "commit_id": SHA, "commit_url": API_REPO + "/commits/" + SHA},
             self.receipt(),
-            self.event(sha=None, when=CLOCK+"11Z"),
+            self.event(sha=None, when=CLOCK + "11Z"),
         ]
         self.events[-1]["actor"] = self.owner
 
     def receipt(self, *, heading=True, key=95):
         branch = chr(96) + "primary" + chr(96)
-        prose = ("### Published result\n\n"
-                 f"Verified on {branch} at [{SHA[:7]}]({MERGE}) after [PR #9]({BASE}/pull/9)."
-                 if heading else f"Verified on {branch} at {SHA[:7]} after #9.\n\n[Merge]({MERGE})")
-        return {"event": "commented", "id": key, "user": self.owner, "author_association": "OWNER",
-                "created_at": CLOCK+"08Z", "updated_at": CLOCK+"08Z", "issue_url": API_REPO+"/issues/4",
-                "html_url": f"{BASE}/issues/4#issuecomment-{key}", "body": prose+"\n\nDO-NOT-EXPORT: observed sample."}
+        prose = (
+            "### Published result\n\n"
+            f"Verified on {branch} at [{SHA[:7]}]({MERGE}) after [PR #9]({BASE}/pull/9)."
+            if heading
+            else f"Verified on {branch} at {SHA[:7]} after #9.\n\n[Merge]({MERGE})"
+        )
+        return {
+            "event": "commented",
+            "id": key,
+            "user": self.owner,
+            "author_association": "OWNER",
+            "created_at": CLOCK + "08Z",
+            "updated_at": CLOCK + "08Z",
+            "issue_url": API_REPO + "/issues/4",
+            "html_url": f"{BASE}/issues/4#issuecomment-{key}",
+            "body": prose + "\n\nDO-NOT-EXPORT: observed sample.",
+        }
 
     def get(self, path):
         if path == f"/repos/{REPO}/commits/primary":
@@ -61,7 +81,13 @@ class MaintainerLinks(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.api = MaintainerAPI()
-        self.config = {"version": 1, "user": "octo", "repositories": [REPO], "entries": [], "exclude": []}
+        self.config = {
+            "version": 1,
+            "user": "octo",
+            "repositories": [REPO],
+            "entries": [],
+            "exclude": [],
+        }
         self.save()
         patched = patch("fixlog.cli.GitHub", return_value=self.api)
         patched.start()
@@ -72,15 +98,17 @@ class MaintainerLinks(unittest.TestCase):
         return json.loads(self.outputs()[0])
 
     def assert_report(self, snapshot, expected=95):
-        self.assertEqual(snapshot["auto"][ISSUE],
-                         {"ref": PR, "revision": SHA, "event_id": 88, "comment_id": expected})
+        self.assertEqual(
+            snapshot["auto"][ISSUE],
+            {"ref": PR, "revision": SHA, "event_id": 88, "comment_id": expected},
+        )
         self.assertIn(b"the profile owner's closing comment names this change", self.outputs()[1])
         self.assertIn(f"{BASE}/issues/4#issuecomment-{expected}".encode(), self.outputs()[1])
 
     def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
         # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
         # GitHub's API description allows a label to be its name alone.
-        for label in ({"name": "devex"}, {"name": "\U0001F469\u200D\U0001F4BB devex"}, "devex"):
+        for label in ({"name": "devex"}, {"name": "\U0001f469\u200d\U0001f4bb devex"}, "devex"):
             with self.subTest(label=label):
                 self.api.issues[4]["labels"] = [label]
                 self.assert_only_suggestion(self.observe())
@@ -88,8 +116,16 @@ class MaintainerLinks(unittest.TestCase):
     def test_malformed_labels_stop_the_sync_and_keep_the_saved_credit(self):
         self.assert_report(self.observe())
         saved = self.outputs()
-        for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]},
-                             {"labels": [""]}, {"labels": [{"name": ""}]}):
+        for issue_fields in (
+            {},
+            {"labels": None},
+            {"labels": {}},
+            {"labels": ""},
+            {"labels": [{}]},
+            {"labels": [None]},
+            {"labels": [""]},
+            {"labels": [{"name": ""}]},
+        ):
             with self.subTest(issue_fields=issue_fields):
                 self.api.issues[4].pop("labels", None)
                 self.api.issues[4].update(issue_fields)
@@ -101,23 +137,37 @@ class MaintainerLinks(unittest.TestCase):
         saved = self.outputs()
         mention, reference, comment, close = self.api.events
         pull_request = mention["source"]["issue"]
-        comment["user"] = dict(comment["user"])  # The close names the same account in an answer of its own.
+        comment["user"] = dict(
+            comment["user"]
+        )  # The close names the same account in an answer of its own.
         missing = object()
         for event_part, field, extra_malformed in (
-                (mention, "source", (None, missing)), (mention["source"], "issue", ()),
-                (pull_request, "html_url", (None, missing)), (pull_request, "pull_request", ()),
-                (pull_request["pull_request"], "html_url", (missing,)),
-                (pull_request, "repository", ()), (pull_request["repository"], "id", (None, missing, "7")),
-                (reference, "commit_id", (missing,)), (reference, "commit_url", (missing,)),
-                (comment, "id", (None, missing, "95")), (comment, "user", (missing, {})),
-                (comment["user"], "id", (None, missing)), (comment["user"], "type", (None, missing)),
-                (comment, "author_association", (None, missing)), (comment, "html_url", (None, missing)),
-                (comment, "issue_url", (None, missing)), (comment, "body", ()),
-                (close, "commit_id", (missing,)), (close, "commit_url", (missing,)),
-                (close, "actor", (missing, {}, {"id": None}))):
+            (mention, "source", (None, missing)),
+            (mention["source"], "issue", ()),
+            (pull_request, "html_url", (None, missing)),
+            (pull_request, "pull_request", ()),
+            (pull_request["pull_request"], "html_url", (missing,)),
+            (pull_request, "repository", ()),
+            (pull_request["repository"], "id", (None, missing, "7")),
+            (reference, "commit_id", (missing,)),
+            (reference, "commit_url", (missing,)),
+            (comment, "id", (None, missing, "95")),
+            (comment, "user", (missing, {})),
+            (comment["user"], "id", (None, missing)),
+            (comment["user"], "type", (None, missing)),
+            (comment, "author_association", (None, missing)),
+            (comment, "html_url", (None, missing)),
+            (comment, "issue_url", (None, missing)),
+            (comment, "body", ()),
+            (close, "commit_id", (missing,)),
+            (close, "commit_url", (missing,)),
+            (close, "actor", (missing, {}, {"id": None})),
+        ):
             for value in (False, 5.5, [], [event_part[field]], *extra_malformed):
-                with (self.subTest(event=event_part.get("event"), field=field, value=value),
-                      patch.dict(event_part, {field: value})):
+                with (
+                    self.subTest(event=event_part.get("event"), field=field, value=value),
+                    patch.dict(event_part, {field: value}),
+                ):
                     if value is missing:
                         del event_part[field]
                     self.assertIn("Malformed", self.cli("sync", rc=2))
@@ -128,10 +178,16 @@ class MaintainerLinks(unittest.TestCase):
         mention, reference, comment, close = self.api.events
         pull_request = mention["source"]["issue"]
         for event_part, field, may_be_missing in (
-                (mention["source"], "issue", True), (pull_request, "pull_request", True),
-                (pull_request["pull_request"], "html_url", False), (pull_request, "repository", True),
-                (reference, "commit_id", False), (reference, "commit_url", False),
-                (comment, "user", False), (comment, "body", True), (close, "actor", False)):
+            (mention["source"], "issue", True),
+            (pull_request, "pull_request", True),
+            (pull_request["pull_request"], "html_url", False),
+            (pull_request, "repository", True),
+            (reference, "commit_id", False),
+            (reference, "commit_url", False),
+            (comment, "user", False),
+            (comment, "body", True),
+            (close, "actor", False),
+        ):
             for left_out in ("null", "missing") if may_be_missing else ("null",):
                 with self.subTest(event=event_part.get("event"), field=field, left_out=left_out):
                     self.assert_report(self.observe())
@@ -143,7 +199,9 @@ class MaintainerLinks(unittest.TestCase):
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])
-        self.assertNotIn(b"the profile owner's closing comment names this change", self.outputs()[1])
+        self.assertNotIn(
+            b"the profile owner's closing comment names this change", self.outputs()[1]
+        )
 
     def test_two_exact_receipt_forms_and_unlabeled_issue(self):
         for heading in (True, False):
@@ -162,13 +220,13 @@ class MaintainerLinks(unittest.TestCase):
                 self.assertNotIn(b"| Bug | Fix |", readme)
                 self.assertIn("maintainer-linked", self.cli("today", "--date", CLOCK[:10]))
                 self.cli("check")
-        self.assertEqual(self.api.calls.count(ISSUE_PATH+"/timeline?per_page=100&page=1"), 2)
+        self.assertEqual(self.api.calls.count(ISSUE_PATH + "/timeline?per_page=100&page=1"), 2)
         self.assertEqual(self.api.calls.count(f"/repos/{REPO}/pulls/9"), 2)
 
     def test_a_reference_beside_the_owners_report_keeps_the_count(self):
-        self.api.pulls[11] = dict(self.api.pulls[9], number=11, html_url=BASE+"/pull/11")
+        self.api.pulls[11] = dict(self.api.pulls[9], number=11, html_url=BASE + "/pull/11")
         self.assert_report(self.observe())
-        self.cli("add", ISSUE, "--title", "Real bug", "--reference", REPO+"!11")
+        self.cli("add", ISSUE, "--title", "Real bug", "--reference", REPO + "!11")
         snapshot = self.observe()
         self.assert_report(snapshot)
         self.assertEqual(snapshot["counted"], [ISSUE])
@@ -179,8 +237,10 @@ class MaintainerLinks(unittest.TestCase):
         self.cli("add", ISSUE, "--title", "Reviewed issue", "--full", PR)
         self.cli("sync")
         manual = self.outputs()[1].splitlines()
-        self.assertEqual(next(x for x in head if b"recorded fix" in x),
-                         next(x for x in manual if b"recorded fix" in x))
+        self.assertEqual(
+            next(x for x in head if b"recorded fix" in x),
+            next(x for x in manual if b"recorded fix" in x),
+        )
         for lines in (head, manual):
             self.assertIn(b"| Date | Project | Problem | Fix | Test |", lines)
         self.assertIn(b"linked by hand", self.outputs()[1])
@@ -192,12 +252,20 @@ class MaintainerLinks(unittest.TestCase):
     def test_no_credit_for_wrong_repo_or_wrong_typed_merge(self):
         before = deepcopy(self.api.events)
         changes = (
-            (0, {"source": {"type": "issue", "issue": dict(before[0]["source"]["issue"], repository={"id": 999})}}),
-            (1, {"commit_id": "c"*40}),
-            (1, {"commit_url": "https://api.github.com/repos/stranger/project/commits/"+SHA}),
-            (2, {"issue_url": API_REPO+"/issues/5"}),
-            (2, {"html_url": BASE+"/issues/5#issuecomment-95"}),
-            (3, {"commit_id": "c"*40, "commit_url": API_REPO+"/commits/"+"c"*40}),
+            (
+                0,
+                {
+                    "source": {
+                        "type": "issue",
+                        "issue": dict(before[0]["source"]["issue"], repository={"id": 999}),
+                    }
+                },
+            ),
+            (1, {"commit_id": "c" * 40}),
+            (1, {"commit_url": "https://api.github.com/repos/stranger/project/commits/" + SHA}),
+            (2, {"issue_url": API_REPO + "/issues/5"}),
+            (2, {"html_url": BASE + "/issues/5#issuecomment-95"}),
+            (3, {"commit_id": "c" * 40, "commit_url": API_REPO + "/commits/" + "c" * 40}),
         )
         for index, fields in changes:
             with self.subTest(index=index, fields=fields):
@@ -226,7 +294,7 @@ class MaintainerLinks(unittest.TestCase):
             (original_pr, good.replace("Verified on", "Will verify on")),
             (original_pr, "> " + good.replace("\n\n", "\n> ").replace("\n\n", "\n> ")),
             (original_pr, good.replace("after [PR #9]", "after [PR #10]")),
-            (original_pr, good.replace(MERGE, BASE+"/commit/"+"c"*40)),
+            (original_pr, good.replace(MERGE, BASE + "/commit/" + "c" * 40)),
             (original_pr, good.replace(f"[{SHA[:7]}]", "[ccccccc]")),
         ):
             with self.subTest(receipt=receipt, pr_body=pr_body):
@@ -234,40 +302,54 @@ class MaintainerLinks(unittest.TestCase):
                 self.assert_only_suggestion(self.observe())
 
     def test_current_receipt_edit_allowed_but_not_created_retroactively(self):
-        self.api.events[2].update(created_at="2026-01-01T12:04:00Z", updated_at=CLOCK+"09Z")
+        self.api.events[2].update(created_at="2026-01-01T12:04:00Z", updated_at=CLOCK + "09Z")
         self.assert_report(self.observe())
-        self.api.events[2]["updated_at"] = CLOCK+"12Z"
+        self.api.events[2]["updated_at"] = CLOCK + "12Z"
         self.assert_only_suggestion(self.observe())
 
     def test_receipt_cannot_cross_another_reopen_and_close_even_if_both_reads_are_closed(self):
         self.assert_report(self.observe())
-        reopen = self.api.event(key=89, sha=None, when=CLOCK+"15Z", kind="reopened")
-        closed = self.api.event(key=90, sha=None, when=CLOCK+"25Z")
+        reopen = self.api.event(key=89, sha=None, when=CLOCK + "15Z", kind="reopened")
+        closed = self.api.event(key=90, sha=None, when=CLOCK + "25Z")
         closed["actor"] = self.api.owner
         self.api.events.extend([reopen, closed])
-        self.api.issues[4]["closed_at"] = CLOCK+"25Z"
+        self.api.issues[4]["closed_at"] = CLOCK + "25Z"
         self.assert_only_suggestion(self.observe())
-        self.api.events[2].update(created_at=CLOCK+"20Z", updated_at=CLOCK+"20Z")
-        self.api.issues[4]["closed_at"] = CLOCK+"10Z"  # Lagged issue still claims the older closure.
+        self.api.events[2].update(created_at=CLOCK + "20Z", updated_at=CLOCK + "20Z")
+        self.api.issues[4]["closed_at"] = (
+            CLOCK + "10Z"
+        )  # Lagged issue still claims the older closure.
         self.assert_only_suggestion(self.observe())
 
     def test_repeated_receipts_for_one_pair_collapse_but_distinct_pairs_do_not(self):
         repeated = self.api.receipt(key=96)
-        repeated.update(created_at=CLOCK+"09Z", updated_at=CLOCK+"09Z")
+        repeated.update(created_at=CLOCK + "09Z", updated_at=CLOCK + "09Z")
         self.api.events.append(repeated)
         self.assert_report(self.observe(), expected=96)
         revision = self.api.tip
-        self.api.pulls[10] = dict(self.api.pulls[9], number=10, html_url=BASE+"/pull/10", merge_commit_sha=revision)
+        self.api.pulls[10] = dict(
+            self.api.pulls[9], number=10, html_url=BASE + "/pull/10", merge_commit_sha=revision
+        )
         other = deepcopy(self.api.events[0])
         source = other["source"]["issue"]
-        source.update(number=10, html_url=BASE+"/pull/10", pull_request={"html_url": BASE+"/pull/10"})
+        source.update(
+            number=10, html_url=BASE + "/pull/10", pull_request={"html_url": BASE + "/pull/10"}
+        )
         self.api.events.append(other)
-        self.api.events.append({"event": "referenced", "commit_id": revision, "commit_url": API_REPO+"/commits/"+revision})
+        self.api.events.append(
+            {
+                "event": "referenced",
+                "commit_id": revision,
+                "commit_url": API_REPO + "/commits/" + revision,
+            }
+        )
         repeated["body"] = repeated["body"].replace(SHA, revision).replace(SHA[:7], revision[:7])
-        repeated["body"] = repeated["body"].replace("PR #9", "PR #10").replace("/pull/9", "/pull/10")
+        repeated["body"] = (
+            repeated["body"].replace("PR #9", "PR #10").replace("/pull/9", "/pull/10")
+        )
         snapshot = self.observe()
         self.assert_only_suggestion(snapshot)
-        self.assertIn({"issue": ISSUE, "ref": REPO+"!10"}, snapshot["suggestions"])
+        self.assertIn({"issue": ISSUE, "ref": REPO + "!10"}, snapshot["suggestions"])
 
     def test_an_ordinary_comment_at_or_after_the_statement_keeps_the_issue_in_review(self):
         self.assert_report(self.observe())
@@ -276,10 +358,12 @@ class MaintainerLinks(unittest.TestCase):
         self.api.events.append(note)
         for second in ("08Z", "09Z"):
             with self.subTest(second=second):
-                note.update(created_at=CLOCK+second, updated_at=CLOCK+second)
+                note.update(created_at=CLOCK + second, updated_at=CLOCK + second)
                 self.assert_only_suggestion(self.observe())
 
-    def test_cached_admission_rechecks_ancestry_even_without_rediscovery_and_interruptions_preserve_bytes(self):
+    def test_cached_admission_rechecks_ancestry_even_without_rediscovery_and_interruptions_preserve_bytes(
+        self,
+    ):
         self.assert_report(self.observe())
         before = self.outputs()
         self.api.pulls[9]["body"] = "No new discovery hint."
@@ -288,7 +372,7 @@ class MaintainerLinks(unittest.TestCase):
         self.assertEqual(before, self.outputs())
         self.api.timeline_next = False
         self.assert_report(self.observe())
-        self.api.compare.update(status="diverged", merge_base_commit={"sha": "c"*40})
+        self.api.compare.update(status="diverged", merge_base_commit={"sha": "c" * 40})
         self.assert_only_suggestion(self.observe())
 
     def test_json_curation_and_automatic_off(self):
