@@ -8,7 +8,7 @@ import shlex
 import sys
 import tempfile
 
-from .curation import RELATIONS, add_or_change_entry, change_exclusions
+from .curation import RELATIONS, config_after_add, config_after_exclude
 from .github import GitHub, collect
 from .model import (Problem, credited_changes, entry_refs, entry_subject, github_url, is_date, journal_entries, need,
                     need_snapshot_for, normalize_github_login, normalize_repository_name, ref_parts, review_suggestions,
@@ -183,12 +183,12 @@ def today(log, args):
 def add(log, args):
     with writer_lock(log.root):
         snapshot = log.saved_snapshot() if args.test else None
-        save_curation(log, add_or_change_entry(log.config, args, snapshot))
+        save_curation(log, config_after_add(log.config, args, snapshot))
 
 
 def exclude(log, args):
     with writer_lock(log.root):
-        save_curation(log, change_exclusions(log.config, args))
+        save_curation(log, config_after_exclude(log.config, args))
 
 
 def save_curation(log, config):
@@ -252,7 +252,7 @@ def sync(log, args):
         snapshot = refreshed_snapshot(log, args.changes_only)
         log.save(snapshot)
     if snapshot is not log.records:
-        print_changes(log.records, snapshot, args.changes_only)
+        print_newly_and_no_longer_counted(log.records, snapshot, args.changes_only)
     elif not args.changes_only:
         print("Checked GitHub; the saved observations did not change.")
 
@@ -276,7 +276,7 @@ def refreshed_snapshot(log, changes_only):
     return snapshot
 
 
-def print_changes(records, snapshot, changes_only):
+def print_newly_and_no_longer_counted(records, snapshot, changes_only):
     """Tell which entries are counted since the last sync, and which no longer are."""
     if not changes_only:
         print("Updated the public records and README.")

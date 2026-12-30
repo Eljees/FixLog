@@ -7,10 +7,10 @@ import urllib.parse
 
 
 class Problem(Exception):
-    """An input cannot support a public claim."""
+    """An error whose text is safe to show the user."""
 
 
-class MissingArtifact(Problem):
+class NotPublicOnGitHub(Problem):
     """GitHub has no public repository, issue or change under this name."""
 
 
@@ -70,7 +70,7 @@ def utc_day(value):
     return utc_moment(value).date().isoformat()
 
 
-def is_one_line_of_text(value, maximum_length=240):
+def is_printable_line(value, maximum_length=240):
     return (isinstance(value, str) and 0 < len(value) <= maximum_length
             and value.strip() == value and value.isprintable())
 
@@ -127,7 +127,7 @@ def has_fix_link(entry):
 def validated_test_path(value):
     need(isinstance(value, str), "Use a repository-relative test path.")
     path, separator, lines = value.partition("#")
-    need(is_one_line_of_text(path) and not re.search(r"[\\:?%]", path)
+    need(is_printable_line(path) and not re.search(r"[\\:?%]", path)
          and not {"", ".", ".."}.intersection(path.split("/")),
          "Use a repository-relative test path, not a URL or path traversal.")
     if separator:
@@ -254,7 +254,7 @@ def validated_config(config):
     """Check the settings and entries, and return them."""
     need_fields(config, ("version", "user", "repositories", "entries", "exclude"), ("since", "bug_labels"))
     labels = config.get("bug_labels", ["bug"])
-    need(isinstance(labels, list) and all(is_one_line_of_text(label, 80) for label in labels),
+    need(isinstance(labels, list) and all(is_printable_line(label, 80) for label in labels),
          "Bug labels must be a list of public issue label names.")
     need(len(labels) == len(bug_labels(config)), "Duplicate bug labels.")
     need(type(config["version"]) is int and config["version"] == 1, 'The configuration needs "version": 1.')
@@ -281,9 +281,9 @@ def validate_entry(entry, sources, excluded_refs):
                 ("issue", "change", "description", "category", "featured", "regression_tests", "tests", "test_source"))
     need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
     issue_or_change = need_tracked_ref(entry_subject(entry), sources, "#" if "issue" in entry else "!@")
-    need(is_one_line_of_text(entry["title"]), "Invalid title.")
-    need(is_one_line_of_text(entry.get("description", "-"), 1200)
-         and is_one_line_of_text(entry.get("category", "-"), 80), "Invalid editorial text.")
+    need(is_printable_line(entry["title"]), "Invalid title.")
+    need(is_printable_line(entry.get("description", "-"), 1200)
+         and is_printable_line(entry.get("category", "-"), 80), "Invalid editorial text.")
     need(type(entry.get("featured", False)) is bool, "Featured must be boolean.")
     need(isinstance(entry["implementations"], list), "Implementations must be an array.")
     is_visible = issue_or_change not in excluded_refs
@@ -317,10 +317,10 @@ class ChangeState(NamedTuple):
     description: str
 
 
-CURRENT_CREDIT = 7
+CREDITED_RANK = 7
 ISSUE_STATES = {"open", "closed", "reopened"}
 # Each state that the records can hold for a pull request (!) or a commit (@). The change with the highest rank gives
-# a record its label; only CURRENT_CREDIT counts as a fix. Ranks 1, 5 and 6 come from ranked_changes.
+# a record its label; only CREDITED_RANK counts as a fix. Ranks 1, 5 and 6 come from ranked_changes.
 CHANGE_STATES = {
     "closed-unmerged": ChangeState("!", None, 2, "Closed without merge", "closed without merge"),
     "open": ChangeState("!", None, 3, "Proposed", "open proposal"),
@@ -328,20 +328,20 @@ CHANGE_STATES = {
         "!", False, 4, "Historical merge only", "historically merged; revision absent from the observed default branch"),
     "merged-other": ChangeState("!", None, 4, "Merged into another branch", "merged into another branch"),
     "merged-default": ChangeState(
-        "!", True, CURRENT_CREDIT, "Merged", "merged; revision present on the observed default branch"),
+        "!", True, CREDITED_RANK, "Merged", "merged; revision present on the observed default branch"),
     "other": ChangeState("@", False, 4, "Outside default branch", "outside the default branch"),
-    "default": ChangeState("@", True, CURRENT_CREDIT, "On default branch", "on the default branch"),
+    "default": ChangeState("@", True, CREDITED_RANK, "On default branch", "on the default branch"),
 }
-ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meaning.on_default_branch}
-COMPARED_WITH_DEFAULT_BRANCH = {
+STATES_ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meaning.on_default_branch}
+STATES_COMPARED_WITH_DEFAULT_BRANCH = {
     state for state, meaning in CHANGE_STATES.items() if meaning.on_default_branch is not None}
 
 
 def validate_snapshot(snapshot, *, before_sync=False):
     """Check saved or newly read records on their own; need_snapshot_for compares them with the settings.
 
-    Only GitHub can tell the account ids and the tip of a default branch. A sync reads them again, so records that
-    lack them are good enough before one. For anything else they aren't.
+    Only GitHub can tell the account ids and the tip of a default branch. A sync reads them again, so before one the
+    records may lack any author's id, any tip, or every account id. For anything else they may not.
     """
     need_fields(snapshot, ("version", "user", "repos", "items", "candidates"),
                 ("user_id", "verified", "auto", "suggestions", "checked", "counted", "workflow"))
@@ -401,7 +401,7 @@ def validate_facts(ref, facts, snapshot, before_sync):
          "Invalid artifact facts.")
     need("sha" not in facts or isinstance(facts["sha"], str) and SHA_PATTERN.fullmatch(facts["sha"]), "Invalid revision.")
     need(kind != "@" or facts.get("sha") == number_or_sha, "Commit identity mismatch.")
-    need(before_sync or facts["state"] not in COMPARED_WITH_DEFAULT_BRANCH
+    need(before_sync or facts["state"] not in STATES_COMPARED_WITH_DEFAULT_BRANCH
          or "default_tip" in snapshot["repos"][repository], "Missing default branch comparison; run sync.")
     is_commit_or_merged = kind == "@" or facts["state"].startswith("merged-")
     need(("sha" in facts) == is_commit_or_merged, "Unexpected or missing implementation revision in saved record.")
@@ -416,14 +416,14 @@ def validate_credit(issue, credit, snapshot):
     change = need_tracked_ref(credit["ref"], repositories, "!" if comes_from_comment else "!@")
     change_facts, issue_facts = items.get(change, {}), items.get(issue, {})
     need(ref_parts(change)[0] == repository and not repositories[repository]["fork"]
-         and change_facts.get("own") is True and change_facts.get("state") in ON_DEFAULT_BRANCH
+         and change_facts.get("own") is True and change_facts.get("state") in STATES_ON_DEFAULT_BRANCH
          and issue_facts.get("state") == "closed"
          and isinstance(credit["revision"], str) and change_facts.get("sha") == credit["revision"]
          and type(credit["event_id"]) is int and credit["event_id"] > 0, "Invalid recorded closure binding.")
     if comes_from_comment:
         need(type(credit["comment_id"]) is int and credit["comment_id"] > 0, "Invalid recorded maintainer link.")
     else:
-        need(is_one_line_of_text(credit["bug_label"], 80) and credit["bug_label"] == credit["bug_label"].casefold(),
+        need(is_printable_line(credit["bug_label"], 80) and credit["bug_label"] == credit["bug_label"].casefold(),
              "Invalid recorded bug label.")
 
 
@@ -449,9 +449,9 @@ def ranked_changes(entry, snapshot):
         rank, label = CHANGE_STATES[facts["state"]].credit_rank, CHANGE_STATES[facts["state"]].label
         change_repository, _, _ = ref_parts(change)
         need(link.get("reverted_by", change) in items, "Missing refreshed revert; run sync.")
-        if "reverted_by" in link and items[link["reverted_by"]]["state"] in ON_DEFAULT_BRANCH:
+        if "reverted_by" in link and items[link["reverted_by"]]["state"] in STATES_ON_DEFAULT_BRANCH:
             rank, label = 1, "Reverted"
-        elif rank == CURRENT_CREDIT:
+        elif rank == CREDITED_RANK:
             if snapshot["repos"][change_repository]["fork"]:
                 rank, label = 5, "In fork"
             elif entry_repository != change_repository:
@@ -464,7 +464,7 @@ def ranked_changes(entry, snapshot):
 def credited_changes(entry, snapshot):
     """The linked changes that count as the user's fixes now, each with its facts."""
     need(entry_subject(entry) in snapshot["items"], "Missing refreshed subject; run sync.")
-    return ((change, facts) for rank, _, change, facts in ranked_changes(entry, snapshot) if rank == CURRENT_CREDIT)
+    return ((change, facts) for rank, _, change, facts in ranked_changes(entry, snapshot) if rank == CREDITED_RANK)
 
 
 def label_and_date(entry, snapshot):
@@ -474,7 +474,7 @@ def label_and_date(entry, snapshot):
     need(subject_facts is not None, "Missing refreshed subject; run sync.")
     label_without_change = (
         "Reported" if "issue" in entry and subject_facts["own"] else "No attributable implementation")
-    candidates = [(0, subject_facts["date"], label_without_change)]
-    candidates.extend((rank, facts["date"], label) for rank, label, _, facts in ranked_changes(entry, snapshot))
-    _, date, label = max(candidates)
+    ranked_labels = [(0, subject_facts["date"], label_without_change)]
+    ranked_labels.extend((rank, facts["date"], label) for rank, label, _, facts in ranked_changes(entry, snapshot))
+    _, date, label = max(ranked_labels)
     return label, date

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from fixlog.closing import MissingArtifact
+from fixlog.model import NotPublicOnGitHub
 from fixlog.github import GitHub, user_id_of, public_repository
 from fixlog.model import Problem
 from tests import test_closing as fixture
@@ -72,7 +72,7 @@ class Recorded(unittest.TestCase):
 
     def test_a_commit_that_is_gone_is_a_missing_artifact(self):
         api, gone = GitHub(), RECORDED["commit that is gone"]
-        for path, expected in ((f"/repos/{REPO}/commits/{'a' * 40}", MissingArtifact), ("/search/issues?q=x", Problem)):
+        for path, expected in ((f"/repos/{REPO}/commits/{'a' * 40}", NotPublicOnGitHub), ("/search/issues?q=x", Problem)):
             failure = HTTPError("https://api.github.com" + path, gone["status"], gone["message"], Message(), None)
             with self.subTest(path=path), patch.object(api._client, "open", side_effect=failure):
                 with self.assertRaises(Problem) as stopped:

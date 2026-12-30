@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fixlog.cli import main
 from fixlog.github import GitHub, collect, search
-from fixlog.model import MissingArtifact, Problem
+from fixlog.model import NotPublicOnGitHub, Problem
 from fixlog.render import MARK
 
 REPO = "octo/project"
@@ -80,7 +80,7 @@ class API:
         if path.startswith(base + "/issues/"):
             number = int(path.rsplit("/", 1)[1])
             if number not in self.issues:
-                raise MissingArtifact(f"HTTP 404 for {REPO}/issues/{number}.")
+                raise NotPublicOnGitHub(f"HTTP 404 for {REPO}/issues/{number}.")
             return deepcopy(self.issues[number]), False
         if path.startswith(base + "/pulls/"):
             return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
@@ -232,7 +232,7 @@ class Run(unittest.TestCase):
         original_get, status = self.api.get, 404
         def get(path):
             if path == f"/repos/{REPO}":
-                raise MissingArtifact(f"GitHub returned HTTP {status} for {REPO}.")
+                raise NotPublicOnGitHub(f"GitHub returned HTTP {status} for {REPO}.")
             return original_get(path)
         with patch.object(self.api, "get", side_effect=get):
             for status in (301, 404):
@@ -541,7 +541,7 @@ class Run(unittest.TestCase):
                 self.assertEqual(saved["counted"], [])
                 self.assertIsNone(saved["items"][ref]["author_id"])
 
-    def test_a_new_snapshot_that_breaks_a_rule_is_not_saved(self):
+    def test_a_new_snapshot_without_an_author_id_is_not_saved(self):
         self.cli("sync")
         saved = self.outputs()
 

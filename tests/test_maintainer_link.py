@@ -85,7 +85,7 @@ class MaintainerLinks(unittest.TestCase):
                 self.api.issues[4]["labels"] = [label]
                 self.assert_only_suggestion(self.observe())
 
-    def test_an_issue_without_a_label_list_is_not_unlabeled(self):
+    def test_malformed_labels_stop_the_sync_and_keep_the_saved_credit(self):
         self.assert_report(self.observe())
         saved = self.outputs()
         for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]}):

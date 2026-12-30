@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from fixlog.closing import MissingArtifact
+from fixlog.model import NotPublicOnGitHub
 
 RESULTS_PER_PAGE = 100
 SEARCH_RESULT_CAP = 1000
@@ -90,21 +90,21 @@ class FakeGitHub:
         repository_name, below_repository = "/".join(names[:2]), names[2:]
         repository = self.repositories.get(repository_name)
         if collection != "repos" or repository is None or repository["private"] and not self.token_reads_private:
-            raise MissingArtifact(f"GitHub returned HTTP 404 for {repository_name}.")
+            raise NotPublicOnGitHub(f"GitHub returned HTTP 404 for {repository_name}.")
         if not below_repository:
             return repository
         artifact_type, ident = below_repository[:2]
         if artifact_type == "commits":
             newest_sha = [sha for name, sha in self.commits if name == repository_name][-1]
             if ident != "main" and (repository_name, ident) not in self.commits:
-                raise MissingArtifact(f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}.")
+                raise NotPublicOnGitHub(f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}.")
             return self.commits[repository_name, newest_sha if ident == "main" else ident]
         if artifact_type == "compare":
             sha = ident.split("...")[0]
             return {"status": "ahead", "base_commit": {"sha": sha}, "merge_base_commit": {"sha": sha}}
         artifacts = {"issues": self.issues, "pulls": self.pulls}[artifact_type]
         if (repository_name, int(ident)) not in artifacts:
-            raise MissingArtifact(f"GitHub returned HTTP 404 for {repository_name}/{artifact_type}/{ident}.")
+            raise NotPublicOnGitHub(f"GitHub returned HTTP 404 for {repository_name}/{artifact_type}/{ident}.")
         artifact = artifacts[repository_name, int(ident)]
         return artifact["timeline"] if below_repository[2:] == ["timeline"] else artifact
 

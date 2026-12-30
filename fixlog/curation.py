@@ -21,7 +21,7 @@ def ref_from_argument(text, sources, kinds="#!@"):
     return need_tracked_ref(text, sources, kinds)
 
 
-def change_exclusions(config, args):
+def config_after_exclude(config, args):
     """The settings with the named issue or change excluded, or with its exclusion undone."""
     config = deepcopy(config)
     ref, excluded_refs = ref_from_argument(args.target, config["repositories"]), config["exclude"]
@@ -33,7 +33,7 @@ def change_exclusions(config, args):
     return validated_config(config)
 
 
-def add_or_change_entry(config, args, snapshot):
+def config_after_add(config, args, snapshot):
     """The settings with what the command says about one issue or change. Only --test needs a snapshot."""
     config = deepcopy(config)
     issue_or_change = ref_from_argument(args.target, config["repositories"])

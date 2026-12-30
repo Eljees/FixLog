@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 
 from .closing import closing_commit_sha, discover_links, issues_after_closing_words, issue_timeline, mentioned_issues
-from .model import (MissingArtifact, Problem, SHA_PATTERN, bug_labels, entry_refs, entry_subject, github_url, is_login,
+from .model import (NotPublicOnGitHub, Problem, SHA_PATTERN, bug_labels, entry_refs, entry_subject, github_url, is_login,
                     is_repository_name, is_tracked, need, ref_parts, utc_day, utc_moment, wildcard_owner)
 
 
@@ -67,7 +67,7 @@ class GitHub:
         except urllib.error.HTTPError as error:
             status_message = f"GitHub returned HTTP {error.code} for {request_description}"
             if error.code in (301, 404, 410) or error.code == 422 and "/commits/" in path:
-                raise MissingArtifact(status_message + ".") from None
+                raise NotPublicOnGitHub(status_message + ".") from None
             if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
                 raise Problem(f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
                               "Try again later"
@@ -81,7 +81,7 @@ def public_repository(api, repository):
     """GitHub's own private and visibility fields decide, also when a token could read more."""
     answer, _ = api.get("/repos/" + repository)
     if isinstance(answer, dict) and answer.get("private") is True:
-        raise MissingArtifact(f"{repository} is private.")
+        raise NotPublicOnGitHub(f"{repository} is private.")
     need(isinstance(answer, dict) and answer.get("private") is False and answer.get("visibility") == "public"
          and str(answer.get("full_name")).lower() == repository and type(answer.get("id")) is int
          and answer["id"] > 0 and type(answer.get("fork")) is bool and isinstance(answer.get("default_branch"), str)
@@ -207,7 +207,7 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
             if not closing_sha:
                 continue
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
-        except MissingArtifact:
+        except NotPublicOnGitHub:
             continue  # Moved, deleted or made private since GitHub built its search index.
         if author_id(commit, "@") == user_id and issue in issues_after_closing_words(
                 repository, commit["commit"].get("message")):
@@ -312,7 +312,7 @@ def named_repository_facts(api, repository):
     """GitHub's record of a repository named in the settings or an entry, or an error that says what to do."""
     try:
         return public_repository(api, repository)
-    except MissingArtifact:
+    except NotPublicOnGitHub:
         raise Problem(f"{repository} isn't public under this name any more. If it was renamed, use the new name in the "
                       "settings and entries. If it is gone or private, remove it and its entries. "
                       "Nothing was changed.") from None
@@ -336,29 +336,29 @@ def collect(api, config, previous=None):
     facts_by_repository = {repository: named_repository_facts(api, repository)
                            for repository in sorted(named_repositories)}
     found_refs = set()
-    mentions = defaultdict(dict)  # For each issue, the changes that name it and whether they say that they close it.
+    possible_links = defaultdict(dict)  # For each issue, the changes to look at and whether they are named as closing it.
     for source in sorted(sources):
         for kind in "#!" if wildcard_owner(source) else "#!@":
             for ref, text in search(api, source, user, user_id, kind, config.get("since")).items():
                 found_refs.add(ref)
                 for issue, says_it_closes in mentioned_issues(ref, text).items():
-                    mentions[issue][ref] = says_it_closes or mentions[issue].get(ref, False)
+                    possible_links[issue][ref] = says_it_closes or possible_links[issue].get(ref, False)
         if wildcard_owner(source):
             for issue, commit in commits_that_closed_bugs(api, source, user_id, bug_labels(config), config.get("since")):
                 found_refs.add(commit)
-                mentions[issue][commit] = True
+                possible_links[issue][commit] = True
     # Earlier credit is a reason to look again, not permission to keep it.
     previous_credits = previous.get("auto", {})
     for issue, credit in previous_credits.items():
         if "comment_id" in credit:
-            mentions[issue].setdefault(credit["ref"], False)
+            possible_links[issue].setdefault(credit["ref"], False)
         else:
-            mentions[issue][credit["ref"]] = True
+            possible_links[issue][credit["ref"]] = True
     # Of an owner's repositories, read only those with a link to check. Forks and private ones can't earn credit.
-    linked_repositories = {ref_parts(issue)[0] for issue in mentions}
+    linked_repositories = {ref_parts(issue)[0] for issue in possible_links}
     for repository in sorted(linked_repositories - named_repositories):
         if is_tracked(repository, sources):
-            with contextlib.suppress(MissingArtifact):
+            with contextlib.suppress(NotPublicOnGitHub):
                 repository_facts = public_repository(api, repository)
                 if not repository_facts["fork"]:
                     facts_by_repository[repository] = repository_facts
@@ -386,10 +386,10 @@ def collect(api, config, previous=None):
 
     for ref in sorted(refs_in_entries):
         snapshot["items"][ref], _ = read_once(ref)
-    readable_mentions = {
-        issue: changes for issue, changes in mentions.items() if ref_parts(issue)[0] in facts_by_repository}
+    possible_links_in_read_repositories = {
+        issue: changes for issue, changes in possible_links.items() if ref_parts(issue)[0] in facts_by_repository}
     credits, suggestions = discover_links(
-        api, config, facts_by_repository, user_id, previous_credits, readable_mentions, read_once)
+        api, config, facts_by_repository, user_id, previous_credits, possible_links_in_read_repositories, read_once)
     for issue, credit in credits.items():
         for ref in (issue, credit["ref"]):
             snapshot["items"][ref], _ = read_once(ref)

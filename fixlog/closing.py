@@ -3,7 +3,7 @@
 from collections import defaultdict
 import re
 
-from .model import (MissingArtifact, ON_DEFAULT_BRANCH, Problem, REPOSITORY_PATTERN, SHA_PATTERN, bug_labels,
+from .model import (NotPublicOnGitHub, Problem, REPOSITORY_PATTERN, SHA_PATTERN, STATES_ON_DEFAULT_BRANCH, bug_labels,
                     entry_subject, github_url, has_fix_link, need, ref_parts, utc_moment)
 
 CLOSING_WORDS = re.compile(
@@ -16,12 +16,12 @@ CLOSING_WORDS = re.compile(
 
 # One sync judges at most this many links that it hasn't recorded before.
 MAX_NEW_LINKS_PER_SYNC = 200
-NUMBER_PATTERN = r"[1-9][0-9]*"
+ISSUE_NUMBER_PATTERN = r"[1-9][0-9]*"
 REFS_LINE = re.compile(
-    rf"(?im)^refs?\s+(#{NUMBER_PATTERN}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{NUMBER_PATTERN})*)(?=[.;\s]|$)")
+    rf"(?im)^refs?\s+(#{ISSUE_NUMBER_PATTERN}(?:(?:,\s*(?:and\s+)?|\s+and\s+)#{ISSUE_NUMBER_PATTERN})*)(?=[.;\s]|$)")
 PARTIAL_LINK = re.compile(
     rf"\b(?:partial (?:coverage of|fix for)|(?:partially|partly) (?:fix(?:es|ed)?|closes?|resolves?))"
-    rf"\s+#{NUMBER_PATTERN}\b", re.IGNORECASE,
+    rf"\s+#{ISSUE_NUMBER_PATTERN}\b", re.IGNORECASE,
 )
 PARTIAL_REPORT = re.compile(
     r"\b(?:partial (?:fix|coverage|verification)|(?:partly|partially) (?:fixed|resolved|verified)|"
@@ -36,8 +36,8 @@ def searchable_text(text):
 
 def issues_in_refs_lines(repository, text):
     """The issues in lines such as "Refs #3 and #4". A pull request that lists an issue there may not fix it."""
-    return {repository + number for issue_list in REFS_LINE.findall(searchable_text(text))
-            for number in re.findall(rf"#{NUMBER_PATTERN}", issue_list)}
+    return {repository + hash_and_number for issue_list in REFS_LINE.findall(searchable_text(text))
+            for hash_and_number in re.findall(rf"#{ISSUE_NUMBER_PATTERN}", issue_list)}
 
 
 def issues_after_closing_words(repository, text):
@@ -202,7 +202,7 @@ def github_linked_credit(issue, changes, bug_label, latest_close, issue_closed_a
     matching_changes = []
     for ref in changes:
         change_facts, _ = read_change(ref)
-        if (change_facts and change_facts["own"] and change_facts["state"] in ON_DEFAULT_BRANCH
+        if (change_facts and change_facts["own"] and change_facts["state"] in STATES_ON_DEFAULT_BRANCH
                 and change_facts["sha"] == closing_sha):
             matching_changes.append(ref)
     for kind in "!@":  # A pull request and its merge commit are one change: credit the pull request.
@@ -242,10 +242,11 @@ def maintainer_linked_credit(issue, pulls, timeline, issue_closed_at, user_id, r
             "comment_id": min(matching_comment_ids)}
 
 
-def discover_links(api, config, repositories, user_id, previous_credits, mentions, read_once):
+def discover_links(api, config, repositories, user_id, previous_credits, possible_links, read_once):
     """Credit closed issues to the change that closed them. Returns the credits by issue, and the other pairs to suggest.
 
-    mentions maps an issue to the changes whose text names it, each with whether the text says that it closes the issue.
+    possible_links maps an issue to the changes that may have fixed it, each with whether its text or an earlier credit
+    names it as closing the issue.
     GitHub's own closing event wins over the owner's report in a comment.
     """
     excluded_refs = set(config["exclude"])
@@ -255,11 +256,11 @@ def discover_links(api, config, repositories, user_id, previous_credits, mention
         (entry_subject(entry), link["ref"]) for entry in config["entries"] for link in entry["implementations"]}
     allowed_bug_labels = bug_labels(config)
     links_to_check = defaultdict(dict)
-    for issue, changes in mentions.items():
-        for ref, says_it_closes in changes.items():
+    for issue, changes in possible_links.items():
+        for ref, is_named_as_closing in changes.items():
             if (issue not in excluded_refs and ref not in excluded_refs and issue not in manually_decided_subjects
                     and (issue, ref) not in manually_classified_links):
-                links_to_check[issue][ref] = says_it_closes
+                links_to_check[issue][ref] = is_named_as_closing
     previously_credited_links = {(issue, credit["ref"]) for issue, credit in previous_credits.items()}
     need(sum((issue, ref) not in previously_credited_links
              for issue, changes in links_to_check.items() for ref in changes) <= MAX_NEW_LINKS_PER_SYNC,
@@ -282,7 +283,7 @@ def discover_links(api, config, repositories, user_id, previous_credits, mention
         def read_change(ref):
             try:
                 return read_once(ref)
-            except MissingArtifact:
+            except NotPublicOnGitHub:
                 if (issue, ref) in previously_credited_links:
                     raise
                 return None, None
@@ -298,7 +299,7 @@ def discover_links(api, config, repositories, user_id, previous_credits, mention
     for issue, changes in sorted(links_to_check.items()):
         try:
             issue_facts, issue_details = read_once(issue, optional=True)
-        except MissingArtifact:
+        except NotPublicOnGitHub:
             if issue in previous_credits:
                 raise
             continue
