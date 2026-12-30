@@ -71,6 +71,15 @@
       "x-ratelimit-resource": "core"
     }
   },
+  "search limit used up": {
+    "status": 403,
+    "headers": {
+      "x-ratelimit-limit": "30",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-used": "100",
+      "x-ratelimit-resource": "search"
+    }
+  },
   "commit that is gone": {
     "status": 422,
     "message": "No commit found for SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

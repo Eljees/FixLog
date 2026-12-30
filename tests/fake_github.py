@@ -47,6 +47,7 @@ class FakeGitHub:
     def add_issue(self, repository, number, *, by, labels=("bug",), at="2026-01-01T12:00:00Z"):
         self.issues[repository, number] = {
             "number": number,
+            "title": f"DO-NOT-EXPORT: title of issue {number}",
             "html_url": f"https://github.com/{repository}/issues/{number}",
             "user": self.accounts[by],
             "state": "open",

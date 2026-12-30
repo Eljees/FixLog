@@ -32,10 +32,12 @@ You need one file in a new repository. FixLog writes the README and the records.
      contents: write
    jobs:
      fixlog:
-       uses: jguida941/FixLog/.github/workflows/fixlog.yml@1bc0845ca04b530cf5d592fb65552930152f9b1c
+       uses: jguida941/FixLog/.github/workflows/fixlog.yml@d081da715abb46b9a08f9f53c54e6359b9de264a
        with:
          bug_labels: bug
          # repositories: your-login/*, another-owner/project
+         # months: 12
+         # issue_titles: true
          # since: 2026-01-31
          # user: your-login
    ```
@@ -46,7 +48,7 @@ FixLog looks for closed issues with the label `bug`. If your repositories use an
 
 ## More in the guide
 
-- [Change a setting](GUIDE.md#change-a-setting): which repositories, which labels and since when.
+- [Change a setting](GUIDE.md#change-a-setting): which repositories, which labels, how many months, and whether issue titles from GitHub are shown.
 - [Add, title or hide an entry](GUIDE.md#curate-one-entry), or [link a test](GUIDE.md#link-a-specific-implementation-or-regression-source).
 - [Use the command line](GUIDE.md#use-it-from-the-command-line) on your own computer.
 - [Add your own steps](GUIDE.md#add-your-own-steps) before or after FixLog in the workflow.

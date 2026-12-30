@@ -25,6 +25,16 @@ def split_list(text, separators):
     return [part.strip() for part in re.split(separators, text) if part.strip()]
 
 
+def number_or_text(text):
+    """The whole number that the text stands for, or the text as it is, which validated_config refuses."""
+    return int(text) if re.fullmatch(r"\s*\d{1,9}\s*", text) else text
+
+
+def true_false_or_text(text):
+    """True or false if the text says so, or the text as it is, which validated_config refuses."""
+    return {"true": True, "false": False}.get(text.strip().lower(), text)
+
+
 # How the text of each value under "with:" becomes the setting of the same name in fixlog.json.
 SETTING_PARSERS = {
     "user": normalize_github_login,
@@ -33,6 +43,8 @@ SETTING_PARSERS = {
     ],
     "since": str.strip,
     "bug_labels": lambda text: split_list(text, r"[,\n]"),
+    "months": number_or_text,
+    "issue_titles": true_false_or_text,
 }
 
 

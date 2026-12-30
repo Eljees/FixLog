@@ -8,6 +8,7 @@ from .model import (
     entry_subject,
     visible_entries,
     need,
+    neutral_title,
     need_tracked_ref,
     ref_parts,
     tests_in_earlier_format,
@@ -55,15 +56,9 @@ def config_after_add(config, args, snapshot):
     )
     if entry is None:
         shown_entries = visible_entries(config, snapshot) if snapshot else ()
-        shown_title = next(
-            (
-                shown_entry["title"]
-                for shown_entry in shown_entries
-                if entry_subject(shown_entry) == issue_or_change
-            ),
-            None,
-        )
-        title = args.title if args.title is not None else shown_title
+        title = args.title
+        if title is None and issue_or_change in map(entry_subject, shown_entries):
+            title = neutral_title(issue_or_change)
         need(title is not None, "A new entry needs an explicit --title.")
         entry = {
             "issue" if ref_parts(issue_or_change)[1] == "#" else "change": issue_or_change,

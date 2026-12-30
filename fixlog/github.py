@@ -6,6 +6,8 @@ import http.client
 import json
 import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +28,7 @@ from .model import (
     entry_subject,
     github_url,
     is_login,
+    is_printable_line,
     is_repository_name,
     is_tracked,
     need,
@@ -34,6 +37,10 @@ from .model import (
     utc_moment,
     wildcard_owner,
 )
+
+
+def is_limit_used_up(error):
+    return error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -71,6 +78,30 @@ class GitHub:
     def __init__(self):
         self._client = urllib.request.build_opener(NoRedirect())
 
+    def open_with_waits(self, request, request_description):
+        """GitHub's response. If GitHub is briefly unavailable or its search limit is used up, wait and ask again."""
+        waits_for_outage, waits_for_search_limit = [2, 6], [60]
+        while True:
+            try:
+                return self._client.open(request, timeout=30)
+            except urllib.error.HTTPError as error:
+                if error.code in (502, 503, 504):
+                    waits = waits_for_outage
+                    reason = f"GitHub returned HTTP {error.code} for {request_description}."
+                elif (
+                    is_limit_used_up(error)
+                    and error.headers.get("X-RateLimit-Resource") == "search"
+                ):
+                    waits = waits_for_search_limit
+                    reason = f"GitHub's search limit is used up (reading {request_description})."
+                else:
+                    raise
+                if not waits:
+                    raise
+                seconds = waits.pop(0)
+            print(f"{reason} Trying again in {seconds} seconds.", file=sys.stderr, flush=True)
+            time.sleep(seconds)
+
     def get(self, path):
         need(path.startswith("/") and not path.startswith("//"), "Invalid API path.")
         request_description = description_of_request(path)
@@ -84,7 +115,7 @@ class GitHub:
             headers["Authorization"] = "Bearer " + token
         try:
             request = urllib.request.Request("https://api.github.com" + path, headers=headers)
-            with self._client.open(request, timeout=30) as response:
+            with self.open_with_waits(request, request_description) as response:
                 data = response.read(16 * 1024 * 1024 + 1)
                 need(
                     len(data) <= 16 * 1024 * 1024,
@@ -99,7 +130,7 @@ class GitHub:
             status_message = f"GitHub returned HTTP {error.code} for {request_description}"
             if error.code in (301, 404, 410) or error.code == 422 and "/commits/" in path:
                 raise NotPublicOnGitHub(status_message + ".") from None
-            if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
+            if is_limit_used_up(error):
                 raise Problem(
                     f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
                     "Try again later"
@@ -400,6 +431,7 @@ def issue_facts(answer, number):
         state = "reopened"
     date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
     return {"state": state, "date": date}, {
+        "title": answer.get("title"),
         "reason": state_reason,
         "closed_at": answer.get("closed_at"),
         "labels": label_names(answer),
@@ -584,6 +616,12 @@ def collect(api, config, previous=None):
     for issue, credit in credits.items():
         for ref in (issue, credit["ref"]):
             snapshot["items"][ref], _ = read_once(ref)
+        if config.get("issue_titles"):
+            _, issue_details = read_once(issue)
+            title = issue_details["title"]
+            need(isinstance(title, str) and title, "Malformed title of an issue.")
+            if is_printable_line(title):
+                credit["title"] = title
     if credits:
         snapshot["auto"] = credits
     if suggestions:

@@ -20,6 +20,7 @@ from .model import (
     visible_entries,
     need,
     need_snapshot_for,
+    neutral_title,
     normalize_github_login,
     normalize_repository_name,
     ref_parts,
@@ -295,7 +296,7 @@ def review(log, args):
     issues_without_title = sorted(
         entry["issue"]
         for entry in entries
-        if "issue" in entry and entry["title"] == f"Public issue #{ref_parts(entry['issue'])[2]}"
+        if "issue" in entry and entry["title"] == neutral_title(entry["issue"])
     )
     if issues_without_title:
         print("Issues still using a placeholder title (fill in the empty title):")
