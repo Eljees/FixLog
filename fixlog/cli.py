@@ -10,11 +10,15 @@ import tempfile
 
 from .curation import RELATIONS, edit
 from .github import GitHub, collect
-from .model import (Problem, checked_tests, configuration, day, journal_entries, need, need_snapshot_for,
+from .model import (Problem, checked_tests, configuration, day, entry_refs, journal_entries, need, need_snapshot_for,
                     normalize_github_login, normalize_repository_name, qualifying_changes, ref_parts, review_suggestions,
                     subject, url, validate_snapshot)
 from .render import MARK, render
 from .workflow_settings import settings_in_force
+
+# The files of a log, inside its folder.
+FIXLOG_JSON, RECORDS, README, LOCK = (
+    Path("fixlog.json"), Path("data", "records.json"), Path("README.md"), Path(".fixlog.lock"))
 
 
 def encode(doc):
@@ -48,29 +52,27 @@ def parse_fixlog_json(content):
     return fixlog_json
 
 
-def write(path, content):
-    if path.exists() and path.read_bytes() == content:
+def replace_file(path, content):
+    """Put the whole content in place at once, so that an interrupted run leaves the old file."""
+    if bytes_or_none(path) == content:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-        tmp = Path(temp.name)
-        try:
-            temp.write(content)
-            temp.flush()
-            os.fsync(temp.fileno())
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
+    descriptor, temporary_name = tempfile.mkstemp(dir=path.parent)
+    temporary_path = Path(temporary_name)
     try:
-        tmp.chmod(0o644)
-        os.replace(tmp, path)
+        with open(descriptor, "wb") as temporary_file:
+            temporary_file.write(content)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        temporary_path.chmod(0o644)
+        os.replace(temporary_path, path)
     finally:
-        tmp.unlink(missing_ok=True)
+        temporary_path.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
 def writer(root):
-    lock = root / ".fixlog.lock"
+    lock = root/LOCK
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
@@ -117,141 +119,181 @@ def date_view(config, state, when):
     return "\n".join(out)
 
 
-def run(args, api=None):
-    root = args.root
-    config_path, state_path, readme = root/"fixlog.json", root/"data"/"records.json", root/"README.md"
-    need(not any(p.is_symlink() for p in (config_path, root/"data", state_path, readme, root/".fixlog.lock")),
-         "Journal configuration, data and README must not be symbolic links.")
-    if args.command == "init":
-        root.mkdir(parents=True, exist_ok=True)
-        with writer(root):
-            need(not config_path.exists() and not state_path.exists() and not readme.exists(),
-                 "Initialize in an empty directory without an existing configuration, records or README.")
-            c = {"version": 1, "user": normalize_github_login(args.user),
-                 "repositories": [normalize_repository_name(r) for r in args.repo], "entries": [], "exclude": []}
-            if args.since:
-                c["since"] = args.since
-            write(config_path, encode(configuration(c)))
-        print("Created fixlog.json. Next: fixlog sync, then fixlog review." if c["repositories"] else
-              'Created fixlog.json. No repository is tracked yet: list each one in "repositories", '
-              'such as "owner/name", or "owner/*" for all public ones, before fixlog sync.')
-        return 0
-    if args.command == "today":
-        when = args.date if args.date is not None else utc_today()
-        need(day(when), "Use YYYY-MM-DD for a valid UTC date.")
-    fixlog_json_bytes, records_bytes = bytes_or_none(config_path), bytes_or_none(state_path)
-    fixlog_json = parse_fixlog_json(fixlog_json_bytes)
-    records = None if records_bytes is None else json.loads(records_bytes, object_pairs_hook=pairs)
-    c, workflow_record = settings_in_force(root, fixlog_json, records)
+class Log:
+    """A log's settings and records, as its files said when the command started."""
 
-    def saved_snapshot():
-        need(records is not None, "No records yet; run fixlog sync first.")
-        need_snapshot_for(c, records)
-        return records
+    def __init__(self, root):
+        self.root = root
+        self.bytes_at_start = self.current_bytes()
+        fixlog_json_bytes, records_bytes = self.bytes_at_start
+        self.fixlog_json = parse_fixlog_json(fixlog_json_bytes)
+        self.records = None if records_bytes is None else json.loads(records_bytes, object_pairs_hook=pairs)
+        self.config, self.workflow_record = settings_in_force(root, self.fixlog_json, self.records)
 
-    def need_unchanged_files():
-        need((bytes_or_none(config_path), bytes_or_none(state_path)) == (fixlog_json_bytes, records_bytes),
-             "fixlog.json or the records changed during processing; retry.")
+    def current_bytes(self):
+        return bytes_or_none(self.root/FIXLOG_JSON), bytes_or_none(self.root/RECORDS)
 
-    if args.command == "today":
-        print(date_view(c, saved_snapshot(), when))
-        return 0
-    if args.command in ("add", "exclude"):
-        with writer(root):
-            state = saved_snapshot() if getattr(args, "test", None) else None
-            updated = edit(c, args, state)
-            need_unchanged_files()
-            if updated != c:
-                # A setting that only the workflow file holds stays out of fixlog.json.
-                write(config_path, encode({name: value for name, value in updated.items()
-                                           if name in ("version", "entries", "exclude") or name in (fixlog_json or {})}))
-        print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal." if updated != c
-              else "No curation change.")
-        return 0
-    if args.command == "review":
-        state = saved_snapshot()
-        suggestions = review_suggestions(c, state)
-        for entry in journal_entries(c, state):
-            _, stale = checked_tests(entry, state)
-            if stale:
-                print(f"Test links need review for {subject(entry)}: {', '.join(stale)}. "
-                      "The credited change no longer matches. Check its source before attaching tests again.")
-        if suggestions:
-            print("Suggested public links (not confirmed, and a reference isn't counted). Fill in the empty title, "
-                  "and use --full instead of --reference once you've checked the fix:")
-            for row in suggestions:
-                print(shlex.join(["fixlog", "add", row["issue"], "--title", "", "--reference", row["ref"]]))
-        untitled = [subject(e) for e in journal_entries(c, state) if "issue" in e
-                    and e["title"] == f"Public issue #{ref_parts(e['issue'])[2]}"]
-        if untitled:
-            print("Issues still using a placeholder title (fill in the empty title):")
-            for issue in sorted(untitled):
-                print(shlex.join(["fixlog", "add", issue, "--title", ""]))
-        if args.all:
-            excluded = set(c["exclude"])
-            visible = list(journal_entries(c, state))
-            linked = {subject(e) for e in visible}
-            for e in visible:
-                for i in e["implementations"]:
-                    linked.add(i["ref"])
-                    if "reverted_by" in i:
-                        linked.add(i["reverted_by"])
-            missing = sorted(set(state["candidates"]) - linked - excluded)
-            if suggestions:
-                print()
-            print("\n".join(missing) if missing else "No uncurated discoveries.")
-        elif not suggestions and not untitled:
-            print("No suggested public links. Use 'fixlog review --all' to see uncurated IDs.")
-        return 0
-    if args.command == "check":
-        state = saved_snapshot()
-        need(readme.is_file() and readme.read_bytes() == render(c, state, fixlog_json is not None).encode(),
-             "README differs from the current records; run fixlog build.")
-        print("README and records agree. This was an offline check.")
-        return 0
-    with writer(root):
+    def need_unchanged_files(self):
+        need(self.current_bytes() == self.bytes_at_start, "fixlog.json or the records changed during processing; retry.")
+
+    def saved_snapshot(self):
+        """The records, once they are known to be valid and to belong to the settings."""
+        need(self.records is not None, "No records yet; run fixlog sync first.")
+        need_snapshot_for(self.config, self.records)
+        return self.records
+
+    def readme_of(self, snapshot):
+        return render(self.config, snapshot, self.fixlog_json is not None).encode("utf-8")
+
+    def need_generated_readme(self):
+        readme = self.root/README
         need(not readme.exists() or readme.read_text(encoding="utf-8").startswith(MARK + "\n"),
              "Refusing to overwrite an existing, non-generated README.")
-        if args.command == "sync":
-            if records is not None:
-                validate_snapshot(records)
-                need(records["user"] == c["user"], "Profile user changed; initialize a separate history.")
-            state = collect(api or GitHub(), c, records)
-            state["counted"] = sorted(subject(e) for e in journal_entries(c, state)
-                                      if next(qualifying_changes(e, state), None) is not None)
-            state["checked"] = utc_today()
-            if workflow_record:
-                state["workflow"] = workflow_record
-            validate_snapshot(state)
-            if (records is not None and records.get("checked", "")[:7] == state["checked"][:7]
-                    and snapshot_facts_to_compare(records, not args.changes_only)
-                    == snapshot_facts_to_compare(state, not args.changes_only)):
-                state = records
-        else:
-            state = saved_snapshot()
-        rendered = render(c, state, fixlog_json is not None).encode("utf-8")
-        need_unchanged_files()
-        if args.command == "sync" and state is not records:
-            write(state_path, encode(state))
-        write(readme, rendered)
-    if args.command != "sync":
-        print("Built README from saved observations.")
-    elif state is records:
-        if not args.changes_only:
-            print("Checked GitHub; the saved observations did not change.")
-    else:
-        if not args.changes_only:
-            print("Updated the public records and README.")
-        if records is not None and "counted" not in records:
-            print("Recorded the starting list of counted records; earlier membership was not saved.",
-                  file=sys.stderr if args.changes_only else sys.stdout)
-        else:
-            former = set(records["counted"]) if records is not None else set()
-            current = set(state["counted"])
-            for verb, keys in (("Added", current - former), ("No longer counted", former - current)):
-                for key in sorted(keys):
-                    print(f"{verb}: {url(key)}")
-    return 0
+
+    def save(self, snapshot):
+        """Write the README of a snapshot, and the snapshot itself if it isn't the saved one."""
+        readme = self.readme_of(snapshot)
+        self.need_unchanged_files()
+        if snapshot is not self.records:
+            replace_file(self.root/RECORDS, encode(snapshot))
+        replace_file(self.root/README, readme)
+
+
+def init(root, args):
+    root.mkdir(parents=True, exist_ok=True)
+    with writer(root):
+        need(not any((root/path).exists() for path in (FIXLOG_JSON, RECORDS, README)),
+             "Initialize in an empty directory without an existing configuration, records or README.")
+        config = {"version": 1, "user": normalize_github_login(args.user),
+                  "repositories": [normalize_repository_name(name) for name in args.repo], "entries": [], "exclude": []}
+        if args.since:
+            config["since"] = args.since
+        replace_file(root/FIXLOG_JSON, encode(configuration(config)))
+    print("Created fixlog.json. Next: fixlog sync, then fixlog review." if config["repositories"] else
+          'Created fixlog.json. No repository is tracked yet: list each one in "repositories", '
+          'such as "owner/name", or "owner/*" for all public ones, before fixlog sync.')
+
+
+def today(log, args):
+    print(date_view(log.config, log.saved_snapshot(), args.date or utc_today()))
+
+
+def add_or_exclude(log, args):
+    with writer(log.root):
+        snapshot = log.saved_snapshot() if getattr(args, "test", None) else None
+        updated = edit(log.config, args, snapshot)
+        log.need_unchanged_files()
+        if updated != log.config:
+            # A setting that only the workflow file holds stays out of fixlog.json.
+            names_in_file = {"version", "entries", "exclude", *(log.fixlog_json or {})}
+            replace_file(log.root/FIXLOG_JSON,
+                         encode({name: value for name, value in updated.items() if name in names_in_file}))
+    print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal." if updated != log.config
+          else "No curation change.")
+
+
+def review(log, args):
+    snapshot = log.saved_snapshot()
+    entries = list(journal_entries(log.config, snapshot))
+    suggestions = review_suggestions(log.config, snapshot)
+    for entry in entries:
+        _, stale_paths = checked_tests(entry, snapshot)
+        if stale_paths:
+            print(f"Test links need review for {subject(entry)}: {', '.join(stale_paths)}. "
+                  "The credited change no longer matches. Check its source before attaching tests again.")
+    if suggestions:
+        print("Suggested public links (not confirmed, and a reference isn't counted). Fill in the empty title, "
+              "and use --full instead of --reference once you've checked the fix:")
+        for suggestion in suggestions:
+            print(shlex.join(["fixlog", "add", suggestion["issue"], "--title", "", "--reference", suggestion["ref"]]))
+    issues_without_title = sorted(entry["issue"] for entry in entries if "issue" in entry
+                                  and entry["title"] == f"Public issue #{ref_parts(entry['issue'])[2]}")
+    if issues_without_title:
+        print("Issues still using a placeholder title (fill in the empty title):")
+        for issue in issues_without_title:
+            print(shlex.join(["fixlog", "add", issue, "--title", ""]))
+    if args.all:
+        refs_in_entries = set().union(*map(entry_refs, entries))
+        uncurated = sorted(set(snapshot["candidates"]) - refs_in_entries - set(log.config["exclude"]))
+        if suggestions:
+            print()
+        print("\n".join(uncurated) if uncurated else "No uncurated discoveries.")
+    elif not suggestions and not issues_without_title:
+        print("No suggested public links. Use 'fixlog review --all' to see uncurated IDs.")
+
+
+def check(log, args):
+    readme = log.readme_of(log.saved_snapshot())
+    need(bytes_or_none(log.root/README) == readme, "README differs from the current records; run fixlog build.")
+    print("README and records agree. This was an offline check.")
+
+
+def build(log, args):
+    with writer(log.root):
+        log.need_generated_readme()
+        log.save(log.saved_snapshot())
+    print("Built README from saved observations.")
+
+
+def sync(log, args):
+    with writer(log.root):
+        log.need_generated_readme()
+        snapshot = refreshed_snapshot(log, args.changes_only)
+        log.save(snapshot)
+    if snapshot is not log.records:
+        print_changes(log.records, snapshot, args.changes_only)
+    elif not args.changes_only:
+        print("Checked GitHub; the saved observations did not change.")
+
+
+def refreshed_snapshot(log, changes_only):
+    """What GitHub says now, or the saved records themselves if nothing in them has to change this month."""
+    if log.records is not None:
+        validate_snapshot(log.records)
+        need(log.records["user"] == log.config["user"], "Profile user changed; initialize a separate history.")
+    snapshot = collect(GitHub(), log.config, log.records)
+    snapshot["counted"] = sorted(subject(entry) for entry in journal_entries(log.config, snapshot)
+                                 if any(True for _ in qualifying_changes(entry, snapshot)))
+    snapshot["checked"] = utc_today()
+    if log.workflow_record:
+        snapshot["workflow"] = log.workflow_record
+    validate_snapshot(snapshot)
+    if (log.records is not None and log.records.get("checked", "")[:7] == snapshot["checked"][:7]
+            and snapshot_facts_to_compare(log.records, not changes_only)
+            == snapshot_facts_to_compare(snapshot, not changes_only)):
+        return log.records
+    return snapshot
+
+
+def print_changes(records, snapshot, changes_only):
+    """Tell which entries are counted since the last sync, and which no longer are."""
+    if not changes_only:
+        print("Updated the public records and README.")
+    if records is not None and "counted" not in records:
+        print("Recorded the starting list of counted records; earlier membership was not saved.",
+              file=sys.stderr if changes_only else sys.stdout)
+        return
+    counted_before = set(records["counted"]) if records is not None else set()
+    counted_now = set(snapshot["counted"])
+    for issue_or_change in sorted(counted_now - counted_before):
+        print(f"Added: {url(issue_or_change)}")
+    for issue_or_change in sorted(counted_before - counted_now):
+        print(f"No longer counted: {url(issue_or_change)}")
+
+
+COMMANDS = {"add": add_or_exclude, "exclude": add_or_exclude, "today": today, "review": review, "check": check,
+            "build": build, "sync": sync}
+
+
+def run(args):
+    need(not any((args.root/path).is_symlink() for path in (FIXLOG_JSON, RECORDS.parent, RECORDS, README, LOCK)),
+         "Journal configuration, data and README must not be symbolic links.")
+    if args.command == "init":
+        init(args.root, args)
+        return
+    if args.command == "today":
+        need(args.date is None or day(args.date), "Use YYYY-MM-DD for a valid UTC date.")
+    COMMANDS[args.command](Log(args.root), args)
 
 
 def main(argv=None):
@@ -286,7 +328,8 @@ def main(argv=None):
         if cmd == "sync":
             command.add_argument("--changes-only", action="store_true", help="print only records added or removed")
     try:
-        return run(parser.parse_args(argv))
+        run(parser.parse_args(argv))
+        return 0
     except Problem as exc:
         print(f"fixlog: {exc}", file=sys.stderr)
     except (OSError, KeyError, TypeError, ValueError, AttributeError):

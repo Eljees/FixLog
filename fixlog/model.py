@@ -133,6 +133,16 @@ def test_path(value):
     return value
 
 
+def entry_refs(entry):
+    """Every issue and change that an entry names."""
+    refs = {subject(entry)}
+    for link in entry["implementations"]:
+        refs.add(link["ref"])
+        if "reverted_by" in link:
+            refs.add(link["reverted_by"])
+    return refs
+
+
 def validate_test_links(entry):
     """Check the paths of the tests an entry links, and the credited change and revision that they belong to."""
     test_source, tests = entry.get("test_source"), entry.get("tests")

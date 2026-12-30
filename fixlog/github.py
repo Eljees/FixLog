@@ -11,8 +11,8 @@ import urllib.parse
 import urllib.request
 
 from .closing import closing_commit_sha, discover_links, hinted_issues, issue_timeline, mentioned_issues
-from .model import (MissingArtifact, Problem, SHA, bug_labels, is_tracked, login, need, ref_parts, repo, subject, url,
-                    utc_day, utc_moment, wildcard_owner)
+from .model import (MissingArtifact, Problem, SHA, bug_labels, entry_refs, is_tracked, login, need, ref_parts, repo, subject,
+                    url, utc_day, utc_moment, wildcard_owner)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -297,11 +297,7 @@ def collect(api, config, previous=None):
     refs_in_entries = set()
     for entry in config["entries"]:
         if subject(entry) not in excluded:
-            refs_in_entries.add(subject(entry))
-            for link in entry["implementations"]:
-                refs_in_entries.add(link["ref"])
-                if "reverted_by" in link:
-                    refs_in_entries.add(link["reverted_by"])
+            refs_in_entries |= entry_refs(entry)
     named_repositories = {source for source in sources if not wildcard_owner(source)}
     named_repositories |= {ref_parts(ref)[0] for ref in refs_in_entries}
     metadata = {repository: named_repository_facts(api, repository) for repository in sorted(named_repositories)}
