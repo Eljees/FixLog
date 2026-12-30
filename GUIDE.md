@@ -1,10 +1,33 @@
 # Using FixLog
 
-**New here? [Start your own log](README.md#start-your-own-log) with one file in a new repository.** This guide has the settings, the commands and the exact rules.
+**New here?** [Start your own log](README.md#start-your-own-log) with one file in a new repository.
+
+- [Change a setting](#change-a-setting)
+- [Use it from the command line](#use-it-from-the-command-line)
+- [Add, rename or hide an entry](#add-rename-or-hide-an-entry)
+- [Link a test or a commit](#link-a-test-or-a-commit)
+- [Why is a fix missing?](#why-is-a-fix-missing)
+- [When a run fails](#when-a-run-fails)
+- [Add your own steps](#add-your-own-steps)
+- [Upgrade an older log](#upgrade-an-older-log)
+
+The exact rules are in [How FixLog works](HOW-IT-WORKS.md). You can use FixLog without reading them.
+
+Five words come up often:
+
+- **Entry:** one bug in your log, with its links.
+- **Change:** a pull request or a commit.
+- **Counts:** a change only counts as your fix if it is yours and on the default branch of the issue's own project.
+- **Records:** the file `data/records.json`, where FixLog saves what GitHub said. Your README links it as **GitHub facts**.
+- **Sync:** FixLog asks GitHub again and updates the records and the README. Every run of your log does this.
 
 ## Change a setting
 
-The settings stand under `with:` in your log's `.github/workflows/fixlog.yml`. All of them are optional, so add only the ones you need, with your own values, and commit. If none is left, delete the `with:` line too, because GitHub refuses an empty one. With every setting, this part of the file looks like this:
+1. Open `.github/workflows/fixlog.yml` in your log.
+2. Under `with:`, add the settings you need, with your own values.
+3. Commit the file. GitHub then runs FixLog and updates your README.
+
+You don't need any of them. With all of them, the end of the file looks like this:
 
 ```yaml
     with:
@@ -20,30 +43,79 @@ The settings stand under `with:` in your log's `.github/workflows/fixlog.yml`. A
 | Setting | What to type | If you leave it out |
 |---|---|---|
 | `repositories` | `your-login/*` for all public repositories of an account, or `owner/name` for one. Separate several with commas. It can be someone else's project that you contribute to. | All public repositories of the account that owns the log |
-| `bug_labels` | The issue labels that mark a bug, separated by commas. Put quotes around the line if a label holds a colon: `"bug, type: bug"` | `bug` |
+| `bug_labels` | The issue labels that mark a bug, separated by commas. If a label holds a colon, put the whole list in quotes: `bug_labels: "bug, type: bug"` | `bug` |
 | `months` | How many calendar months the README lists, such as `12`. The current month counts as one. | All of them |
 | `issue_titles` | `true` to show the title that an issue has on GitHub, for each fix that FixLog found by itself. A title you typed stays. | `Public issue #42` and the like |
 | `layout` | `list` to give each fix three short lines instead of a table row: its project and date, its title, and its links | `table` |
 | `since` | The first day to look for fixes, such as `2026-01-31` | No limit |
 | `user` | The GitHub login of the person whose fixes are listed | The account that owns the log |
 
-If GitHub says that a setting `is not defined in the referenced workflow`, your log runs an older FixLog. Copy the `uses:` line from the [README](README.md#start-your-own-log), which names a version with all of these settings.
+**If you delete the last setting,** delete the `with:` line too. GitHub refuses an empty one.
 
-If an organization owns the log's repository, set `user`, because FixLog lists one person's fixes. Without it, the run stops and says so.
+**If an organization owns your log,** set `user`. FixLog lists one person's fixes, so without it the run stops and says so.
 
-`months` only shortens the README's list. Older entries stay in `data/records.json` and a sync still checks them on GitHub, so a higher number lists them again. The README's first sentence says since when it lists fixes and how many there are in all. The months count back from the last saved check, which FixLog renews at least once a month. They are months in UTC, so for an 8 PM run in New York on a month's last day, the next month has already begun.
+### More about `months`
 
-With `issue_titles: true`, your README shows words that other people may have written. Whoever can edit an issue on GitHub can change its title, and the next sync brings the change to your README. To keep one title as you want it, [type your own](#curate-one-entry). If you link a fix by hand, give its entry a title too, because FixLog uses GitHub's title only for the fixes it found by itself. It also doesn't use a title that is longer than 240 characters or holds a character that Python can't print, as some emoji do. `fixlog review` lists the entries that still need a title.
+`months` only shortens the list in the README.
 
-With `layout: list`, a fix looks like this. If a bug has no finished fix yet, its state stands in place of the fix, such as `Proposed` or `Reverted`.
+- Older entries stay in the records, and every sync still checks them. A higher number lists them again.
+- The README's first sentence says since when it lists fixes, and how many there are in all.
+- The months count back from the [last saved check](HOW-IT-WORKS.md#fixlog-sync), whose date is in your README.
+- They are months in UTC. For an 8 PM run in New York on the last day of a month, the next month has already begun.
+
+### More about `issue_titles`
+
+With `issue_titles: true`, your README shows words that other people may have written. Whoever can edit an issue on GitHub can change its title, and the next sync brings the change to your README.
+
+- **To keep a title the way you want it,** [type your own](#add-rename-or-hide-an-entry).
+- **When you add a fix yourself,** type a title too. FixLog uses GitHub's title only for the fixes it found by itself.
+- **Some titles can't be used:** those with more than 240 characters, and those with a character that Python can't print, as some emoji have. Such a fix keeps the title `Public issue #42`.
+
+[`fixlog review`](HOW-IT-WORKS.md#fixlog-review) lists the entries that still need a title.
+
+### More about `layout`
+
+With `layout: list`, a fix looks like this:
 
 > **dijkstra-dashboard** · Dec 16, 2026<br>A\* could select a more expensive route at small coordinate scales<br>[Issue #6](https://github.com/jguida941/dijkstra-dashboard/issues/6) · [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) · [Regression test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44)
 
-The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists, `months` is a number, and `issue_titles` is `true` or `false`: `"repositories": ["your-login/*"], "months": 12, "issue_titles": true`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
+If a bug has no finished fix yet, you see a [label](HOW-IT-WORKS.md#what-each-label-means) such as `Proposed` or `Reverted` in place of the fix. The table does the same.
+
+### When your log updates
+
+- Every day at **8 PM New York time**
+- When `fixlog.json` or the workflow file changes on the default branch
+- When you select **Run workflow** under **Actions → FixLog**
+
+**To change the time,** edit the `cron` line, where `'0 20 * * *'` means 20:00. Type your own time zone after `timezone:`, such as `"Europe/Berlin"`. Without a `timezone` line, GitHub reads the time as UTC. A run can start late when GitHub is busy, such as at the start of an hour.
+
+### Settings in `fixlog.json`
+
+You can also put settings in the file `fixlog.json`, next to the [entries you add yourself](#edit-fixlogjson-by-hand). They have to be there if you [start without GitHub Actions](#start-without-github-actions) or [add your own steps](#add-your-own-steps). The file then has at least these five lines:
+
+```json
+{
+  "version": 1,
+  "user": "your-login",
+  "repositories": ["your-login/*"],
+  "entries": [],
+  "exclude": []
+}
+```
+
+- `bug_labels` is a list too: `"bug_labels": ["bug", "type: bug"]`
+- `months` is a number, and `issue_titles` is `true` or `false`: `"months": 12, "issue_titles": true`
+- Write logins and repository names in lowercase.
+
+With the workflow file from the [README](README.md#start-your-own-log), you can leave out `user` and `repositories`, as in [this example](#edit-fixlogjson-by-hand).
+
+If a setting is in both files, the two values have to be the same. Otherwise FixLog stops and names the setting.
 
 ## Use it from the command line
 
-You only need this to link a test, add a fix by hand or look through suggestions. Install it with Python 3.10 or newer; it has no runtime dependencies. The command and the workflow in the [README](README.md#start-your-own-log) use the same fixed revision, so update both together.
+Your log updates without this. You need the command to link a test and to look through suggestions. It is also the easiest way to add a fix.
+
+**1. Install it.** You need Python 3.10 or newer, and Git. FixLog itself needs no other Python packages.
 
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
@@ -51,13 +123,218 @@ python3 -m venv "$HOME/.venvs/fixlog"
 python -m pip install 'git+https://github.com/jguida941/FixLog.git@bb4f5e3632eb0213910d922a8e0f17863b958127'
 ```
 
-Run the commands in a clone of your log, after the first run on GitHub. The records hold the settings that the run used, so `fixlog sync` and `fixlog check` on your computer use the same ones. After you change the workflow file, push it, let GitHub run it and pull the result; until then the commands stop and say so. `fixlog add` and `fixlog exclude` keep your own entries in `fixlog.json` and create it if needed.
+This is the version that the workflow in the [README](README.md#start-your-own-log) names. Update both together.
 
-To start without GitHub Actions, run `fixlog init --user YOUR_LOGIN --repo 'YOUR_LOGIN/*'` in an empty folder. It writes a `fixlog.json` with the settings, and `fixlog sync` writes the records and README; repeat `--repo` for more sources.
+**2. Get your log.** Wait for its first run on GitHub, clone the repository and run the commands in that folder. The records hold the settings of the last run, so your computer uses the same ones.
+
+**Each time you change a setting in the workflow file,** push it, let GitHub run it and pull the result. Until then, the commands on your computer stop and say so.
+
+[What each command does](HOW-IT-WORKS.md#what-each-command-does) lists them all.
+
+### Start without GitHub Actions
+
+Run this in an empty folder:
+
+```sh
+fixlog init --user your-login --repo 'your-login/*'
+fixlog sync
+```
+
+The first command writes your settings to `fixlog.json`, and the second one writes the records and the README. For more repositories, repeat `--repo`.
+
+## Add, rename or hide an entry
+
+1. [Install the command](#use-it-from-the-command-line) and run one of the commands below. They change only `fixlog.json`, and create it if there is none.
+2. Commit and push that file. Your log then runs, asks GitHub about the change and updates its README.
+
+**Without GitHub Actions, or if your log has a CI check of its own,** first run `fixlog sync` and `fixlog check`. Then commit `fixlog.json`, `README.md` and `data/records.json` together. A later update doesn't change the result of an earlier commit. This is also a way to look at the new README before you push.
+
+The examples use a made-up project, `example/project`. Yours has to be public and covered by your [`repositories`](#change-a-setting) setting, which these commands never change.
+
+### Add a fix
+
+Name the bug, give it a title and say what your change did:
+
+```sh
+fixlog add 'example/project#42' --title 'Changing display units changed the total' --full https://github.com/example/project/pull/51
+```
+
+| Option | What it says about the change | Does it count as your fix? |
+|---|---|---|
+| `--full` | It fixed the bug. | Yes, if the change is yours and on the default branch of the issue's own project. [A fork doesn't count](HOW-IT-WORKS.md#what-each-label-means). |
+| `--partial` | It fixed a part of the bug. | No, even when it is merged |
+| `--reference` | It has to do with the bug, but isn't the fix. | No |
+
+- You can use each option more than once.
+- You can type a link or an ID: `example/project#42` is an issue, and `example/project!51` is a pull request. Put quotes around an ID, because `#` and `!` have a meaning of their own in a shell. `fixlog review --all` prints IDs that you can copy.
+- To add another change to an entry of yours, you don't need to type its title again. An entry that FixLog found by itself isn't in `fixlog.json` yet, so it needs a title the first time.
+
+**Not sure which change it was?** `fixlog review` prints an `add` command for the possible fixes that it found and GitHub didn't confirm. ([Some commits aren't among them.](HOW-IT-WORKS.md#all-repositories-of-an-account)) Look at the issue and the change, then fill in the empty title. The command says `--reference`. Use `--full` or `--partial` instead once you have checked what the change did.
+
+### Rename an entry or correct a link
+
+Run `add` again with the new value. What you leave out stays as it is, and the same command twice changes nothing.
+
+```sh
+fixlog add 'example/project#42' --title 'Switching from miles to kilometers changed the total'
+fixlog add 'example/project#42' --partial 'example/project!51'
+```
+
+### Hide an entry
+
+```sh
+fixlog exclude 'example/project#42'
+```
+
+This keeps your title and links, so you can show the entry again:
+
+```sh
+fixlog exclude 'example/project#42' --undo
+```
+
+- **Without the command:** you can do this on GitHub's website too. Add the ID to `exclude` in [`fixlog.json`](#edit-fixlogjson-by-hand). If your log has no such file, create it with this one line: `{"version": 1, "entries": [], "exclude": ["example/project#42"]}`
+- **Hide the issue, not only its pull request.** Otherwise the entry can come back at the next sync, with the merge commit as the fix.
+- **A suggestion of `fixlog review`:** you can hide it in the same way. In `fixlog review --all`, an issue, its pull request and its commits each have a line of their own, so hide each one.
+- **A change that an entry of yours links:** first hide that entry, or take the link out of `fixlog.json`.
+
+### Add a fix that has no issue
+
+Type the ID of your change twice: after `add` and after `--full`. The log won't make up an issue for it.
+
+```sh
+fixlog add 'example/project!12' --title 'Printing an empty report crashed' --full 'example/project!12'
+```
+
+### Edit `fixlog.json` by hand
+
+You can also write this file yourself instead of using `add` and `exclude`. Every entry needs `issue` or `change`, a `title` and `implementations`, which can be an empty list `[]`. This is a whole one, for a log with its settings in the workflow file:
+
+```json
+{
+  "version": 1,
+  "entries": [
+    {
+      "issue": "example/project#42",
+      "title": "Changing display units changed the total",
+      "description": "The display conversion should not alter the underlying measurement.",
+      "implementations": [
+        {"ref": "example/project!51", "relation": "partial"},
+        {"ref": "example/project@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relation": "full"}
+      ]
+    },
+    {
+      "change": "example/project!12",
+      "title": "Printing an empty report crashed",
+      "implementations": [
+        {"ref": "example/project!12", "relation": "full", "reverted_by": "example/project!15"}
+      ]
+    }
+  ],
+  "exclude": ["example/project#44"]
+}
+```
+
+- **IDs:** `#` goes before an issue's number, `!` before a pull request's number, and `@` before a commit's full 40-character SHA. Write them in lowercase. Links work only in the commands, not in this file.
+- **`implementations`:** the changes of an entry, each as `full`, `partial` or `reference`. One bug can have many changes, and one pull request can be in several entries.
+- **`change`:** a pull request or commit, in place of `issue` if there is no public issue. The same change also has to be in `implementations`.
+- **`description`:** optional. It shows in your README under **Show source links and notes**.
+- **`reverted_by`:** optional. It names the pull request or commit that [undid this change](#if-a-fix-was-undone-later).
+- **`exclude`:** the IDs of hidden entries and suggestions. Their projects have to be in your [`repositories`](#change-a-setting) setting too.
+
+**Read your titles and descriptions once more before you push,** because they are published as you typed them. FixLog itself never copies an issue's text, a comment, an email address or a commit message into your log. The one text it can take from GitHub is an issue's title, if you set [`issue_titles`](#more-about-issue_titles). `fixlog review` shows IDs only.
+
+### If a fix was undone later
+
+FixLog sees when a change is no longer on the default branch. It can't see that a later commit undid what the change did, and it doesn't guess from commit messages. If you know of one, hide the entry, or add `reverted_by` to the change in `fixlog.json`:
+
+`{"ref": "example/project!12", "relation": "full", "reverted_by": "example/project!15"}`
+
+FixLog takes your word for this. It only checks that the second change reached the default branch of the same repository. The first one is then marked `Reverted` and stays in the list. If the entry has another full fix that wasn't undone, the list shows that one. If FixLog found the entry by itself, [add it](#add-a-fix) with `--title` and `--full` first, so that it is in the file.
+
+## Link a test or a commit
+
+This works once the fix counts in your log. If you have just added it, run `fixlog sync` first. Then name the bug and the test file, with its lines if you like:
+
+```sh
+fixlog add 'example/project#42' --test 'tests/test_conversion.py#L20-L29'
+fixlog build
+```
+
+Look at the new README, then commit and push `fixlog.json`.
+
+- **More than one test:** repeat `--test`.
+- **Quotes:** put them around a path with spaces, brackets or `#`.
+- **A fix that FixLog found by itself:** works the same. You need no title, no commit ID and no `--full`.
+- **Two fixes for one bug:** name the one that the test belongs to in the same command, such as `--full 'example/project!43' --test 'tests/test_conversion.py'`. An entry can link tests for one change.
+
+The link leads to the test file as it was in your fix. It shows where the test is, not that it passed: FixLog doesn't run it. It checks how the path is written and that the lines start at 1 and are in order, but not that the file or those lines exist. `#L20-L29` includes both lines.
+
+**If the tested change no longer counts, or is now another commit,** its test links leave the README, and `fixlog review` names them. Look at the new version, then link the tests that still fit. FixLog never moves a link to another version by itself.
+
+**If you add a second fix that is newer,** the list shows the newer one. The older one stays under **Show source links and notes**, together with its tests. If FixLog found the older one by itself, name both with `--full` in one command. Otherwise yours replaces it.
+
+**To point to one commit** and keep the pull request as the fix, add the commit as a reference. If FixLog found the entry by itself, type a `--title` too.
+
+```sh
+fixlog add 'example/project#42' --reference 'example/project@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+```
+
+## Why is a fix missing?
+
+Your log updates [once a day](#when-your-log-updates). To update it now, select **Run workflow** under **Actions → FixLog**. If the fix still isn't there, look at the issue and at your change on GitHub:
+
+1. Is the issue closed **as completed**, and not as "not planned"?
+2. Does the issue have the label `bug`, or one from your [`bug_labels`](#change-a-setting) setting?
+3. Does the description of your pull request, or the message of your commit, say `Fixes #42` with the issue's number? The title of a pull request or a link in GitHub's sidebar isn't enough.
+4. Did your GitHub account open the pull request, or write the commit?
+5. Is your change on the project's default branch? A change that is only in a fork doesn't count.
+6. Do your settings cover it? Look at [`repositories`](#change-a-setting), [`since`](HOW-IT-WORKS.md#what-since-leaves-out), [`months`](#more-about-months) and the [`exclude`](#hide-an-entry) list.
+
+If all of this is true, GitHub probably doesn't say which change closed the issue. FixLog doesn't guess then, so [add the fix yourself](#add-a-fix). The exact rules are under [What gets added automatically?](HOW-IT-WORKS.md#what-gets-added-automatically)
+
+## When a run fails
+
+**A failed run changes nothing.** Your log keeps its last good version. Open the run under **Actions → FixLog**, then the failed step, and read its last lines. On your computer, the command prints the same messages.
+
+| The message says | What to do |
+|---|---|
+| `is not defined in the referenced workflow` | Your log runs an older FixLog without that setting. Copy the `uses:` line from the [README](README.md#start-your-own-log), which names a version with all settings. |
+| `is an organization` | Set [`user`](#change-a-setting) to the login of the person whose fixes you want. |
+| `Refusing to overwrite an existing, non-generated README` | Your log has a README that FixLog didn't write. Move or delete it. |
+| `This workflow may not write to the repository` | Give the workflow file `permissions:` with `contents: write`, as in the [README](README.md#start-your-own-log). In a job of your own, `actions/checkout` also has to keep its credentials, so don't set `persist-credentials: false` there. |
+| `in the "repositories" setting` | An entry or an `exclude` line in your `fixlog.json` names a project that your settings don't cover. Add the project to [`repositories`](#change-a-setting), or take that line out. |
+| `Stale refresh` or `moved during synchronization` | Something was pushed to your log or to one of your projects during the run. Select **Run workflow** on the default branch to start a new run. Don't rerun the old one. |
+| `Search incomplete or at the API result cap` or `Too many candidate issue links` | Run it once more. If the message stays, there is too much to look through at once: set [`since`](#change-a-setting), or move it to a later day. FixLog then doesn't look for older fixes. |
+| `request limit is used up` or `GitHub returned HTTP 503` | Try again later. On your computer, a [token](HOW-IT-WORKS.md#what-a-sync-checks) gives you a higher limit. |
+| `isn't public under this name any more` | Use the repository's new name in your settings and entries. If it is gone or private, take it out of both. |
+| `Profile user changed` | This log was made for another GitHub login. Set [`user`](#change-a-setting) back, or start a new log for the new one. If you renamed your account, only a new log works. |
+| `Repository identity changed` | A repository was deleted and made again under the same name. Take it out of [`repositories`](#change-a-setting), and your own entries for it out of `fixlog.json`. Let FixLog run once, then put both back. With `your-login/*`, name your other repositories for that one run. |
+| `Another writer may be running` | See [After an interrupted command](#after-an-interrupted-command). |
+| `missing, unreadable or malformed input`, `malformed record field` or a sentence that starts with `Invalid` | Run it once more. If the message stays, look for a typing mistake in `fixlog.json`, or see [After the records were damaged](#after-the-records-were-damaged). |
+
+**No run at all?** GitHub switches off the schedule of a public repository after 60 days without activity. Open **Actions → FixLog** and select **Enable workflow**. The [check that FixLog saves every month](HOW-IT-WORKS.md#fixlog-sync) is normally enough activity, but GitHub doesn't promise to count a bot's commit.
+
+### After an interrupted command
+
+A command that was killed leaves the file `.fixlog.lock` in your log's folder. The records are complete then, but the README may be old. Make sure that no other FixLog command is running, then run:
+
+```sh
+rm .fixlog.lock
+fixlog build
+fixlog check
+```
+
+### After the records were damaged
+
+If `data/records.json` was damaged or edited by hand, get an earlier version from your log's Git history and run `fixlog sync`.
+
+**Don't delete the file to start over,** because that can lose fixes. If a fix is older than `since`, or its pull request no longer names the issue, FixLog finds it again only through the records.
+
+**If a message ends with `run sync`,** run `fixlog sync`. You don't need an earlier version. Something isn't in the records yet, such as a change that you have just added, an author's account number or the newest commit of a default branch. The sync gets it from GitHub.
 
 ## Add your own steps
 
-To run something before or after FixLog, replace the `jobs:` part of the workflow file with a job of your own that calls the FixLog action. The action takes its settings from `fixlog.json` only:
+To run something before or after FixLog, replace the `jobs:` part of the workflow file with a job of your own. The job uses FixLog as one step:
 
 ```yaml
 jobs:
@@ -72,126 +349,22 @@ jobs:
           commit: true
 ```
 
-With `commit: true`, the action commits and pushes `README.md` and `data/records.json` and nothing else. If one of your own steps has staged other files, they stay staged.
+- **Settings:** this step takes them from [`fixlog.json`](#settings-in-fixlogjson) only.
+- **With `commit: true`,** it commits and pushes `README.md` and `data/records.json`, and nothing else. Other files that your own steps have staged stay staged.
+- **Without it,** the new files stay in the job's folder, and nothing is pushed.
+- **The output `summary`** lists the entries that were added or removed.
 
-## How the log works
+## Upgrade an older log
 
-FixLog records a bug automatically if GitHub identifies exactly which public change closed it. Other possible links stay in review. The generated README shows direct links to qualifying fixes; expand the evidence section for notes and extra sources. After three recorded months, bars below the table count each record once at its latest qualifying UTC date. Edit `fixlog.json`, not the generated Markdown or observations.
+This is only for a log that asked other people to confirm its fixes. FixLog called these statements attestations, and no longer collects them. A [linked test](#link-a-test-or-a-commit) doesn't replace one: it points to source code.
 
-An optional `since` date gives an inclusive UTC discovery date: issue creation, PR last update, or commit author date. GitHub search covers its index, not an exhaustive contribution ledger. Curated entries are refreshed regardless of age. A PR's update alone says nothing about whether it fixed a bug. In `fixlog.json`, write GitHub logins and repository names in lowercase. Attribution uses GitHub’s numeric account ID, not a mutable login, Git display name or email. If another account reuses the login, sync refuses to attach the previous history to it.
+If your records still hold one, or your `fixlog.json` asks for one with `verification`, a newer FixLog stops and changes nothing. You have two choices:
 
-## What gets added automatically?
+- **Keep the log as it is,** on its old version. Revision `37a9be35461845ddcb536ea714337e5b6009a50b` still supports attestations.
+- **Move to a new log:**
+  1. Archive the old log.
+  2. Make a separate copy, without the old README and `data/records.json`.
+  3. Take each `verification` out of `fixlog.json` in the copy.
+  4. Run `fixlog sync`, and look the new log over before you replace anything.
 
-FixLog finds candidate pairs from same-repository closing hints such as `Fixes #42` and from a PR's `Refs #42` list. A message can contain several closing hints, including inside a sentence. A reference or any wording by itself is never credited.
-
-FixLog distinguishes two kinds of automatically linked record:
-
-- **GitHub-linked:** The issue is closed as completed and has an allowed bug label. The latest unambiguous GitHub closure event identifies the same repository and exact commit, and its time is within five seconds of the issue's own closing time. GitHub writes the two times separately, so they often differ by a second. The change must be attributable to your numeric GitHub account and still be on that repository's default branch. Someone else can close the issue or merge the PR.
-- **Maintainer-linked:** When GitHub records no exact closing commit, a completed issue can have a linked PR supported by a public repository owner's on-branch report. The authored PR must still be on the same public non-fork repository's default branch. The issue timeline must name that exact PR and merge revision, and the same owner account must have submitted the PR, written the issue comment, and closed the issue. Someone else can have reported the issue. An exact statement such as ``Verified on `trunk` at [aaaaaaa](https://github.com/example/project/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) after [PR #51](https://github.com/example/project/pull/51).`` goes at the start of its own comment (an optional heading is fine). The check rejects reports from before the merge, after closure, or from a previous open/close cycle, and explicit partial coverage. Both issue and timeline reads must be closed, but this report is not a claim that their timestamps identify the same event. Competing reports for different PRs stay in review rather than picking one by timestamp. A report may link an unlabeled issue; that does not establish its type or independent verification.
-
-The default bug label is `bug`. Set `bug_labels: "bug, type: bug"` in the workflow file or `"bug_labels": ["bug", "type: bug"]` in `fixlog.json` to change it. An empty list `[]` in `fixlog.json` disables automatic records. Label matching is case insensitive; a report attached to an issue labeled only outside the configured set remains in review. A change linked by hand as `--full` or `--partial`, or an exclusion, overrides automatic discovery. A title, a note or a `--reference` to another change keeps the automatic link and its count. FixLog cannot infer semantic reversals, so record a curated reversal or exclusion where you know about one.
-
-GitHub can omit the closing commit for an otherwise genuine PR closure, or record the two closing times further apart. FixLog doesn't guess based on timing or a PR's wording. These cases stay out of the counts. `fixlog review` offers an `add` command with an empty title. Fill in the title using the public issue before running it. It records a reference by default; choose `--full` or `--partial` instead only after checking the relationship. The same limitation applies if a change or link isn't in GitHub's search results.
-
-FixLog rechecks previously linked pairs even if a PR description changes. A reopen, a new close without matching evidence, or an implementation no longer on the default branch can remove an automatic record. Git history preserves earlier snapshots. A failed or visibly incomplete timeline read leaves the previous files intact instead of replacing them with a partial result.
-
-### All repositories of an owner
-
-`your-login/*` covers every public repository of that account or organization, also ones created later. Forks and private repositories are left out. FixLog asks GitHub once for the whole account and then reads only the repositories where it found a link between a change and an issue. This has three effects:
-
-- **Direct commits:** FixLog starts from the closed issues with a bug label and looks up the commit that closed each one. `since` then means the day the issue was closed. A commit that closed nothing isn't offered by `fixlog review --all`.
-- **A repository that becomes private or disappears** drops out, and so do its automatic records. If one of your own entries names it, FixLog stops instead and says so.
-- **GitHub's search limit** allows 30 searches a minute. A repository listed by name takes at least three and `your-login/*` about four, so one `your-login/*` is faster than a list of ten names. When the limit is used up, FixLog says so, waits a minute and goes on.
-
-## Curate one entry
-
-Copy an ID from `fixlog review --all`, or use a GitHub issue, PR, or commit URL. Explicitly say what each change did. This **illustrative**, not historical, example assumes `example/project` is already configured:
-
-```sh
-fixlog add 'example/project#42' --title 'Changing display units changed the total' \
-  --partial https://github.com/example/project/pull/51
-fixlog sync
-fixlog check
-```
-
-Use `--full`, `--partial`, or `--reference` for a change. Each may be repeated. Adding another change to an existing entry needs no title and retains its prose. Quoting IDs prevents the shell from interpreting `!`. Add and exclude only change `fixlog.json`; run sync and check before committing. Repeating the same edit does nothing. To change a title or the relationship to a named change, run `add` again with the new value. Omitted fields are kept.
-
-```sh
-fixlog exclude 'example/project#42'
-fixlog exclude 'example/project#42' --undo
-```
-
-Hiding a record keeps its editorial entries so it can be restored. Hiding a review candidate doesn't hide its related records. If a visible record still links a change, remove that link or exclude the record before excluding the change. Neither command adds a repository to your settings or grants fix credit.
-
-You can also edit `entries` in `fixlog.json` directly. For example:
-
-```json
-{
-  "issue": "example/project#42",
-  "title": "Changing display units changed the total",
-  "description": "The display conversion should not alter the underlying measurement.",
-  "implementations": [
-    {"ref": "example/project!51", "relation": "partial"},
-    {"ref": "example/project@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relation": "full"}
-  ]
-}
-```
-
-Use `#` for an issue, `!` for a PR, and `@` plus the complete 40-character commit SHA for a commit. All referenced repositories must be public and covered by your `repositories` setting. No public issue exists? Use `"change": "owner/repo@full-sha"` or `"change": "owner/repo!12"` **instead of** `issue`, and list that change in `implementations`. The log will not invent a reported issue. A PR can appear on two different issue records; one issue can link many implementations. A reference is not automatically a fix. Curate `full`, `partial`, or `reference` for each relationship. To hide an entry, add its issue ID to `exclude`. Add any candidate ID to that list to suppress it from the review queue. Remove a corresponding implementation from a visible record first. Automatic rows use neutral public issue numbers unless you set `issue_titles`, and review suggestions always do. Issue texts, comments, e-mails and commit messages never enter the log. Editorial text is yours to review before publication.
-
-| Public evidence | Decision |
-|---|---|
-| You opened an issue with no attributable implementation | Reported, even when closed |
-| Another account submitted the referenced PR | Not credited to you; comments, assignment and closing are never authorship |
-| You submitted a linked PR | Proposed, or closed without merge |
-| Your full PR merged into the issue repository's default branch and the current tip contains that merge revision | Merged contribution; not proof that the defect disappeared |
-| Your linked direct commit is in that default branch's history | On default branch; commit author must be linked to your GitHub account |
-| A fork or another repository contains your implementation | Labeled separately; never treated as acceptance by the issue's upstream |
-| A linked implementation covered only part of the issue | Partial relationship, even if merged |
-| A closed issue reopens | Historical contribution retained, issue shown as open/reopened |
-| A named reversal landed | Curated implementation marked reverted, not removed from history |
-
-`reverted_by` is an optional public PR or full commit ID on an implementation. It is an editorial assertion about the relationship; FixLog checks whether the reversal actually reached the same repository's default branch. It does not infer arbitrary semantic reversions or value authorship from commit messages. If another full implementation still stands, the stronger surviving contribution remains visible. A PR author is the submitter, not necessarily the author of every changed line. Integration here is not release. Branch membership refers to the default branch at observation, not a promise that a deployment contains the change. A reset default branch with the same name retains the historic merge but does not earn a claim of current inclusion or independent verification. The exact compared default tip is recorded for replay. An ancestry check alone cannot detect an ordinary later commit undoing behavior: record semantic reversals explicitly. Where multiple contributions exist the headline presents the strongest one; each relationship is listed below.
-
-### Link a specific implementation or regression source
-
-Use a commit as a `reference` to point to the patch while retaining a PR as the main relationship. To link one or more reviewed tests, first sync and then run:
-
-```sh
-fixlog add 'example/project#42' --test 'tests/test_conversion.py#L20-L29'
-fixlog build
-```
-
-Repeat `--test` for more paths. Put quotes around a path with spaces, brackets or `#`. FixLog uses the one credited change in the saved facts, including for automatically linked issues; no commit ID or manual fix relationship is needed. If two changes are credited, name the one the test belongs to in the same command, such as `--full 'example/project!43' --test PATH`. The file and optional positive, inclusive line range are editorial pointers. FixLog checks the path spelling and line-range order; it does not check that the file or those lines exist, and does not run the tests. They are not verification. If the credited change or revision changes, the old links disappear and `fixlog review` names them. Inspect the new source and pass only the paths you wish to attach there. FixLog never moves the remaining paths to the new revision for you.
-
-### Upgrading an older log
-
-A linked test points to source; it does not replace a statement by another person. FixLog no longer collects independent attestations. An older empty `verified` field is accepted and dropped by the next successful sync. If your existing log requests an attestation or retains one in its snapshot, upgrading stops without writing. Keep that log on its previous revision for its original evidence; FixLog revision `37a9be35461845ddcb536ea714337e5b6009a50b` still supports attestations. To switch, first archive the log, then use a separate copy with the old verification requests removed; do not copy the old generated records or README. Sync that new log and review it before replacing anything. Never relabel old statements as executed tests.
-
-## Rebuild and review
-
-- `fixlog sync` fetches fresh public GitHub metadata, discovers candidates, and publishes a **local** snapshot and README. It does not push. Sync compares counted record IDs with the last saved sync, and lists additions and removals by link. The workflow keeps the same summary in the refresh commit. The first sync after upgrading an older snapshot records a baseline rather than guessing which issues just joined.
-- “Last saved check” dates the most recent saved successful refresh, not every run. A successful refresh records changes to observed facts, the first saved default-branch tip for a source, or the first check in a new UTC month. If only existing branch tips moved within the same month, the earlier snapshot is kept. The daily workflow also leaves the snapshot alone when only the list of unlinked public IDs grew, so a new issue or commit by itself makes no commit; that list is saved with the next change, at the start of a month, or when you run `fixlog sync` yourself. A snapshot from before this feature remains usable; its date appears after the next successful sync.
-- `fixlog review` shows copyable commands for suggested links, not confirmed fixes. Add `--all` to also list discovered public IDs that are not already used by visible curation or explicitly excluded. The log retains past discoveries, so an ID on that list is not a current integration claim.
-- `fixlog today` lists eligible, curated changes from the saved observations for the current UTC date. Use `fixlog today --date 2026-12-16` for another UTC date. For a PR it shows the recorded merge date. For a direct commit still on the repository's default branch, it shows the Git committer date, not when the commit landed on that branch. It uses the same eligibility rules as the README: no candidate, partial, fork-only, referenced, or known reverted changes. Earlier eligible changes still appear on their own dates, even if a defect has newer changes. A listed change does not imply the issue is resolved or a test ran. This command makes no network requests or writes.
-- `fixlog build` rebuilds README offline from `fixlog.json` and `data/records.json`; `fixlog check` checks that they agree without writing or refreshing GitHub. This checks consistency, not authenticity or public visibility today; live sync rechecks those observations.
-- At the start and end of a sync, GitHub has to report every repository listed by name as public, or nothing is written. That also holds for a repository that your token could read: a private or internal one is refused. The optional `FIXLOG_GITHUB_TOKEN` only raises GitHub's request limit, from 60 an hour for everyone behind your address to at least 1,000. The workflow sets it for you. Live sync refuses changed identities, malformed or partial responses, pagination holes and GitHub's 1,000-result search boundary. To narrow the window for discovery, set `since`. A used-up limit or an outage never counts as "no fix": FixLog waits for the search limit and tries twice more when GitHub answers with HTTP 502, 503 or 504. If that doesn't help, it stops, writes nothing, and you try again later. Searches cover the configured public repositories, not all forks, branches, or GitHub history.
-- If `data/records.json` was damaged or edited by hand, get an earlier version from the log's Git history and run `fixlog sync`. Deleting the file and syncing can lose fixes: one that is older than `since`, or whose pull request no longer names the issue, is found again only through its saved record. Missing author IDs and default branch tips don't need this, because a sync reads them from GitHub again. The other commands stop at such a file and say that a sync is needed.
-- A failed **read** does not publish partial state. A single writer prepares and validates both outputs; files are replaced atomically, individually. If killed between replacements, the canonical snapshot is complete, but README may be old. After confirming no writer is running, remove the stale `.fixlog.lock`, run `fixlog build`, then `fixlog check`. In GitHub Actions neither file is committed unless sync and check finish. Don't run competing writers or manually edit generated files.
-- Removing a configured source is an intentional editorial choice, not absence-of-fix evidence. A repository listed by name that has become private causes sync to stop; it cannot retroactively erase previously published Git history.
-
-## Scheduled updates
-
-The workflow runs daily at **8 PM New York time**, when `fixlog.json` or the workflow changes on the default branch, and on demand with **Run workflow** in GitHub Actions. To change the time, edit the `cron` line, where `'0 20 * * *'` means 20:00, and type your own time zone after `timezone:`, such as `"Europe/Berlin"`. Without a `timezone` line, GitHub reads the time as UTC. A scheduled run can start late when GitHub is busy, such as at the start of an hour. A generated-only push cannot start another refresh.
-
-Before it commits, FixLog checks that it runs on the newest commit of the default branch, syncs, checks the results, checks the branch again, and then commits only changed generated files. A no-change result means the checkout was current at that second look. If the branch moved in the meantime, nothing is published: use **Run workflow** on the current default branch instead of rerunning the old event. In a job of your own, the action without `commit: true` leaves the files in the workspace, and its `summary` output lists records added or removed. The workflow's own token is used for public API reads and for the push, so there is nothing to create or store. It can only write to the repository that the workflow is in, which is why the schedule lives in your log and not in FixLog. Branch rules may require a separately approved way to publish.
-
-GitHub switches off scheduled workflows in a public repository after 60 days without activity. FixLog saves a check at least once a calendar month, which is normally enough, but GitHub does not promise to count a bot's commit. If the schedule stops, open **Actions → FixLog** and select **Enable workflow**. Run `fixlog sync` and `fixlog check` before committing later curation; a later refresh cannot change the earlier commit's CI result.
-
-## Developing
-
-```sh
-python3 -B -m unittest discover -v
-```
-
-The test suite uses synthetic public records and never needs credentials or a network connection. On GitHub, a second job also runs the action the way a log does, against the real API.
+Never present an old statement as a test that was run. An empty `verified` field in old records is fine. The next sync drops it.
