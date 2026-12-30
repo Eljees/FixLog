@@ -99,7 +99,7 @@ FixLog knows you by the number of your GitHub account, not by your login, your G
 
 - A pull request belongs to the account that opened it, even if others wrote some of its lines.
 - A commit belongs to the GitHub account that its author is linked to. A line such as `Co-authored-by:` in a commit message doesn't make it yours.
-- If you merge someone else's pull request, the merge commit isn't your change, even though GitHub names you as its author.
+- If you merge someone else's pull request, the merge commit isn't your change, even though GitHub names you as its author. FixLog asks GitHub who opened the pull request. If GitHub can't show it any more, the merge commit counts for nobody.
 - Commenting on an issue, being assigned to it or closing it doesn't make a change yours.
 
 ### All repositories of an account

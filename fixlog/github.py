@@ -246,9 +246,19 @@ def change_author_id(api, answer, ref, user_id):
         "Malformed list of a commit's pull requests.",
     )
     openers = {author_id(pull, "!") for pull in pulls if pull["merge_commit_sha"] == sha}
-    if len(openers) > 1:
+    if openers:
+        return openers.pop() if len(openers) == 1 else None
+    # GitHub lists no pull request for many old merges, but the message that it wrote for the button names one.
+    named_pull = re.match(
+        r"Merge pull request #([1-9][0-9]{0,9}) from ", answer["commit"]["message"]
+    )
+    if not named_pull:
+        return author
+    try:
+        pull, _ = api.get(f"/repos/{repository}/pulls/{named_pull[1]}")
+    except NotPublicOnGitHub:
         return None
-    return openers.pop() if openers else author
+    return author_id(pull, "!")
 
 
 def user_id_of(api, login):
