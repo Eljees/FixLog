@@ -147,31 +147,55 @@ def entry_refs(entry):
     return refs
 
 
-def validate_test_links(entry):
-    """Check the paths of the tests an entry links, and the credited change and revision that they belong to."""
-    test_source, tests = entry.get("test_source"), entry.get("tests")
-    need_fields(test_source, ("change", "revision"))
-    change, sha = test_source["change"], test_source["revision"]
-    need(ref_parts(change)[1] in "!@" and isinstance(sha, str) and SHA_PATTERN.fullmatch(sha),
-         "Test paths need the exact credited change and revision.")
-    need(isinstance(tests, list) and tests, "Supply at least one test path.")
-    need(len({validated_test_path(value) for value in tests}) == len(tests), "Duplicate test source.")
+def linked_tests(entry):
+    """Yield the change, revision and path of each test that an entry links, once each of them is checked."""
+    if "tests" in entry or "test_source" in entry:
+        test_source, tests = entry.get("test_source"), entry.get("tests")
+        need_fields(test_source, ("change", "revision"))
+        change, sha = test_source["change"], test_source["revision"]
+        need(ref_parts(change)[1] in "!@" and isinstance(sha, str) and SHA_PATTERN.fullmatch(sha),
+             "Test paths need the exact credited change and revision.")
+        need(isinstance(tests, list) and tests, "Supply at least one test path.")
+        for path in tests:
+            yield change, sha, validated_test_path(path)
+    yield from tests_in_earlier_format(entry)
+
+
+def tests_in_earlier_format(entry):
+    """The same for "regression_tests", which release v0.6.0 wrote. There, each test names its own change."""
+    regression_tests = entry.get("regression_tests", [])
+    need(isinstance(regression_tests, list), "Regression sources must be an array.")
+    linked_changes = {link["ref"] for link in entry["implementations"]}
+    for regression_test in regression_tests:
+        need_fields(regression_test, ("implementation", "revision", "path"), ("lines",))
+        change, sha, path = (regression_test[name] for name in ("implementation", "revision", "path"))
+        need(isinstance(change, str) and change in linked_changes and isinstance(sha, str) and SHA_PATTERN.fullmatch(sha),
+             "The existing source must name a linked implementation and full revision.")
+        need(isinstance(path, str) and "#" not in path, "Use a test file path.")
+        if "lines" in regression_test:
+            lines = regression_test["lines"]
+            need(isinstance(lines, list) and len(lines) == 2 and all(type(line) is int for line in lines),
+                 "Use an inclusive range of two positive source line numbers.")
+            path += f"#L{lines[0]}-L{lines[1]}"
+        yield change, sha, validated_test_path(path)
 
 
 def test_links_and_stale_paths(entry, snapshot):
-    """The entry's test links that fit its credited change, or the paths of its tests if that change moved on."""
-    if "tests" not in entry:
+    """The entry's test links that fit a credited change, and the paths of the tests whose change moved on."""
+    tests = list(linked_tests(entry))
+    if not tests:
         return [], []
-    change, sha = entry["test_source"]["change"], entry["test_source"]["revision"]
-    if (change, sha) not in {(ref, facts["sha"]) for ref, facts in credited_changes(entry, snapshot)}:
-        return [], sorted(entry["tests"])
-    repository, _, _ = ref_parts(change)
-    links = []
-    for path in sorted(entry["tests"]):
-        file, separator, lines = path.partition("#")
-        links.append((change, path, f"https://github.com/{repository}/blob/{sha}/"
-                                    f"{urllib.parse.quote(file)}{separator}{lines}"))
-    return links, []
+    credited_revisions = {(change, facts["sha"]) for change, facts in credited_changes(entry, snapshot)}
+    links, stale_paths = [], []
+    for change, sha, path in tests:
+        if (change, sha) in credited_revisions:
+            repository, _, _ = ref_parts(change)
+            file, separator, lines = path.partition("#")
+            links.append((change, path, f"https://github.com/{repository}/blob/{sha}/"
+                                        f"{urllib.parse.quote(file)}{separator}{lines}"))
+        else:
+            stale_paths.append(path)
+    return sorted(links), sorted(stale_paths)
 
 
 def bug_labels(config):
@@ -224,8 +248,6 @@ def review_suggestions(config, snapshot):
 
 RETIRED_ATTESTATIONS = ("This journal uses retired independent attestations. No files were changed. "
                         "Keep the old journal and tool, or see the migration note in GUIDE.md.")
-RETIRED_TEST_LINKS = ('An entry links its tests in the format of version 0.6.0. Remove "regression_tests" from it in '
-                      "fixlog.json, then link each test again with fixlog add ISSUE --test PATH.")
 
 
 def validated_config(config):
@@ -255,9 +277,8 @@ def validated_config(config):
 def validate_entry(entry, sources, excluded_refs):
     """Check one entry: the issue or change it is about, its texts, and the changes and tests it links."""
     need(not isinstance(entry, dict) or "verification" not in entry, RETIRED_ATTESTATIONS)
-    need(not isinstance(entry, dict) or "regression_tests" not in entry, RETIRED_TEST_LINKS)
     need_fields(entry, ("title", "implementations"),
-                ("issue", "change", "description", "category", "featured", "tests", "test_source"))
+                ("issue", "change", "description", "category", "featured", "regression_tests", "tests", "test_source"))
     need(("issue" in entry) != ("change" in entry), "Use exactly one issue or change identifier.")
     issue_or_change = need_tracked_ref(entry_subject(entry), sources, "#" if "issue" in entry else "!@")
     need(is_one_line_of_text(entry["title"]), "Invalid title.")
@@ -282,9 +303,10 @@ def validate_entry(entry, sources, excluded_refs):
             need(revert != change and ref_parts(revert)[0] == ref_parts(change)[0],
                  "A revert must be a distinct change in the implementation repository.")
     need("issue" in entry or issue_or_change in linked_changes, "An issue-less entry must link its own implementation.")
-    if "tests" in entry or "test_source" in entry:
-        validate_test_links(entry)
-        need_tracked_ref(entry["test_source"]["change"], sources, "!@")
+    tests = list(linked_tests(entry))
+    need(len(set(tests)) == len(tests), "Duplicate test source.")
+    for change, _, _ in tests:
+        need_tracked_ref(change, sources, "!@")
 
 
 class ChangeState(NamedTuple):

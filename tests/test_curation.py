@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from fixlog.cli import main
-from tests.test_cli import API, BASE, REPO, pr
+from tests.test_cli import API, BASE, REPO, SHA, pr
 
 
 class Journal(unittest.TestCase):
@@ -122,6 +122,26 @@ class Journal(unittest.TestCase):
         self.cmd("add", REPO+"#4", "--partial", REPO+"!9")
         self.assertEqual(json.loads(self.cfg.read_bytes())["entries"][0]["implementations"],
                          [{**by_hand[0], "relation": "partial"}, by_hand[1]])
+
+    def test_linking_a_test_moves_only_the_same_changes_tests_out_of_the_earlier_format(self):
+        self.cmd("add", REPO+"#4", "--title", "Two changes", "--full", REPO+"!9", "--full", REPO+"@"+SHA)
+        config = json.loads(self.cfg.read_bytes())
+        of_the_pull_request, of_the_commit = (
+            {"implementation": change, "revision": SHA, "path": path, "lines": [7, 11]}
+            for change, path in ((REPO+"!9", "tests/pull.py"), (REPO+"@"+SHA, "tests/commit.py")))
+        config["entries"][0]["regression_tests"] = [of_the_pull_request, of_the_commit]
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("sync")
+        for path in (b"tests/pull.py#L7-L11", b"tests/commit.py#L7-L11"):
+            self.assertIn(path, self.readme.read_bytes())
+        self.cmd("add", REPO+"#4", "--full", REPO+"!9", "--test", "tests/new.py")
+        entry = json.loads(self.cfg.read_bytes())["entries"][0]
+        self.assertEqual(entry["regression_tests"], [of_the_commit])
+        self.assertEqual(entry["tests"], ["tests/new.py", "tests/pull.py#L7-L11"])
+        self.assertEqual(entry["test_source"], {"change": REPO+"!9", "revision": SHA})
+        self.cmd("build")
+        for path in (b"tests/new.py", b"tests/pull.py#L7-L11", b"tests/commit.py#L7-L11"):
+            self.assertIn(path, self.readme.read_bytes())
 
     def test_an_entry_added_after_the_last_sync_does_not_stop_the_review(self):
         self.cmd("sync")

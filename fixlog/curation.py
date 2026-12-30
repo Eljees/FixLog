@@ -4,7 +4,7 @@ from copy import deepcopy
 import re
 
 from .model import (credited_changes, entry_subject, journal_entries, need, need_tracked_ref, ref_parts,
-                    validated_config, validated_test_path)
+                    tests_in_earlier_format, validated_config, validated_test_path)
 
 GITHUB_LINK = re.compile(r"https://github\.com/([^/]+/[^/]+)/(issues|pull|commit)/([^/]+)(?:/)?\Z")
 KIND_BY_LINK_PART = {"issues": "#", "pull": "!", "commit": "@"}
@@ -85,6 +85,17 @@ def link_tests(entry, test_paths, requested_changes, facts_by_credited_change):
     need(existing_test_source == test_source or change_already_tested not in facts_by_credited_change
          or facts_by_credited_change[change_already_tested]["sha"] != existing_test_source["revision"],
          f"This record already links tests for {change_already_tested}; it can hold tests for one change.")
-    if entry.get("test_source") == test_source:
-        test_paths = test_paths.union(entry["tests"])
-    entry["tests"], entry["test_source"] = sorted(test_paths), test_source
+    tests_of_other_changes = []
+    paths_in_earlier_format = set()
+    for regression_test, (tested_change, revision, path) in zip(entry.get("regression_tests", []),
+                                                                tests_in_earlier_format(entry)):
+        if {"change": tested_change, "revision": revision} == test_source:
+            paths_in_earlier_format.add(path)
+        elif path not in test_paths:
+            tests_of_other_changes.append(regression_test)
+    entry.pop("regression_tests", None)
+    if tests_of_other_changes:
+        entry["regression_tests"] = tests_of_other_changes
+    paths_already_linked = entry["tests"] if entry.get("test_source") == test_source else []
+    entry["tests"] = sorted(test_paths.union(paths_in_earlier_format, paths_already_linked))
+    entry["test_source"] = test_source

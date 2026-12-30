@@ -606,6 +606,15 @@ class Run(unittest.TestCase):
 
     def test_curated_test_link_uses_exact_revision_and_never_earns_verification(self):
         self.entry.update(tests=["tests/test_case.py#L7-L11"], test_source={"change": REPO+"!9", "revision": SHA})
+        self.assert_test_link_follows_the_revision()
+
+    def test_a_test_link_in_the_earlier_format_follows_the_revision_too(self):
+        self.entry["regression_tests"] = [
+            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
+        ]
+        self.assert_test_link_follows_the_revision()
+
+    def assert_test_link_follows_the_revision(self):
         self.save()
         self.cli("sync")
         doc = self.outputs()[1]
@@ -625,6 +634,9 @@ class Run(unittest.TestCase):
 
     def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
         self.entry.update(tests=["tests/test_case.py"], test_source={"change": REPO+"!9", "revision": SHA})
+        self.entry["regression_tests"] = [
+            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/earlier_format.py"}
+        ]
         self.save()
         path = self.root/"data"/"records.json"
         for state in ("open", "closed"):
@@ -632,7 +644,7 @@ class Run(unittest.TestCase):
                 self.api.pulls[9].update(state=state, merged=False, merged_at=None)
                 self.cli("sync")
                 self.cli("check")
-                self.assertNotIn(f"/blob/{SHA}/tests/test_case.py".encode(), self.outputs()[1])
+                self.assertNotIn(f"/blob/{SHA}/tests/".encode(), self.outputs()[1])
                 cache = json.loads(path.read_bytes())
                 cache["items"][REPO+"!9"]["sha"] = SHA
                 path.write_text(json.dumps(cache))
@@ -661,14 +673,24 @@ class Run(unittest.TestCase):
                 self.cli("sync", rc=2)
                 self.assertEqual(before, self.outputs())
 
-    def test_test_links_in_the_format_of_version_0_6_say_how_to_link_them_again(self):
+    def test_invalid_test_link_in_the_earlier_format_cannot_change_published_files(self):
         self.cli("sync")
         before = self.outputs()
-        self.entry["regression_tests"] = [{"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py"}]
-        self.save()
-        for command in ("sync", "build", "check", "review"):
-            self.assertIn("fixlog add ISSUE --test PATH", self.cli(command, rc=2))
-        self.assertEqual(before, self.outputs())
+        good = {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
+        for bad in ({"path": "https://elsewhere.example/test.py"}, {"path": "../test.py"}, {"path": "tests/a.py#L1"},
+                    {"path": "/tests/test_case.py"}, {"lines": [11, 7]}, {"lines": [True, 11]}, {"lines": [7]},
+                    {"implementation": REPO+"!10"}, {"revision": "main"}, {"title": "an unknown field"}):
+            with self.subTest(bad=bad):
+                self.entry["regression_tests"] = [dict(good, **bad)]
+                self.save()
+                self.cli("sync", rc=2)
+                self.assertEqual(before, self.outputs())
+        for bad_list in ({}, [good, good]):
+            with self.subTest(bad_list=bad_list):
+                self.entry["regression_tests"] = bad_list
+                self.save()
+                self.cli("sync", rc=2)
+                self.assertEqual(before, self.outputs())
 
     def test_transport_failure_identifies_scoped_object_without_disclosing_url_query(self):
         transport = GitHub()
