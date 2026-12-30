@@ -264,6 +264,7 @@ def label_names(issue_answer):
     """The names of an issue's labels, for comparing. GitHub's API description allows a label to be its name alone."""
     need(isinstance(issue_answer.get("labels"), list), "Missing list of issue labels.")
     names = [label if isinstance(label, str) else label["name"] for label in issue_answer["labels"]]
+    need(all(names), "Missing name of an issue label.")
     return {name.casefold() for name in names}
 
 

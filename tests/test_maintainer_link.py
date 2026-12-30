@@ -88,7 +88,8 @@ class MaintainerLinks(unittest.TestCase):
     def test_malformed_labels_stop_the_sync_and_keep_the_saved_credit(self):
         self.assert_report(self.observe())
         saved = self.outputs()
-        for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]}):
+        for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]},
+                             {"labels": [""]}, {"labels": [{"name": ""}]}):
             with self.subTest(issue_fields=issue_fields):
                 self.api.issues[4].pop("labels", None)
                 self.api.issues[4].update(issue_fields)
