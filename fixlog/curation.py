@@ -132,6 +132,10 @@ def link_tests(entry, test_paths, requested_changes, facts_by_credited_change):
     entry.pop("regression_tests", None)
     if tests_of_other_changes:
         entry["regression_tests"] = tests_of_other_changes
-    paths_already_linked = entry["tests"] if entry.get("test_source") == test_source else []
+    # A pull request and its merge commit are one change, so tests of either stay when the other becomes the fix.
+    same_revision = ref_parts(change_already_tested)[0] == ref_parts(change)[0] and (
+        existing_test_source["revision"] == test_source["revision"]
+    )
+    paths_already_linked = entry.get("tests", []) if same_revision else []
     entry["tests"] = sorted(test_paths.union(paths_in_earlier_format, paths_already_linked))
     entry["test_source"] = test_source

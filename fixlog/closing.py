@@ -339,7 +339,8 @@ def comments_reporting_pull(issue, pull, pull_facts, pull_details, events, comme
     merge_sha = pull_facts["sha"]
     if any(
         match.group().lower().endswith(f"#{number}")
-        for match in PARTIAL_LINK.finditer(pull_details["body"])
+        for text in pull_details["title_and_text"]
+        for match in PARTIAL_LINK.finditer(searchable_text(text))
     ):
         return []
     merge_url = f"https://api.github.com/repos/{repository}/commits/{merge_sha}"
@@ -367,7 +368,12 @@ def github_linked_credit(
     closing_sha = closing_commit_sha(ref_parts(issue)[0], latest_close, issue_closed_at)
     if closing_sha is None:
         pulls = [ref for ref in changes if ref_parts(ref)[1] == "!"]
-        if not pulls or not within_closing_time_tolerance(event_time, issue_closed_at):
+        a_commit_closed_it = closing_event["commit_id"] is not None
+        if (
+            not pulls
+            or a_commit_closed_it
+            or not within_closing_time_tolerance(event_time, issue_closed_at)
+        ):
             return None
         pull_url = closing_pull_url(issue, closing_event)
         changes = [pull for pull in pulls if github_url(pull) == pull_url]
@@ -513,29 +519,32 @@ def discover_links(api, config, repositories, user_id, previous_credits, possibl
                 return None, None
 
         issue_closed_at = utc_moment(issue_details["closed_at"])
-        return (
-            closing_changes
-            and github_linked_credit(
-                issue,
-                closing_changes,
-                matching_labels[0],
-                latest_close,
-                issue_closed_at,
-                read_change,
-                closing_pull_url,
-            )
-            or reportable_pulls
-            and maintainer_linked_credit(
-                issue,
-                reportable_pulls,
-                timeline,
-                issue_closed_at,
-                user_id,
-                repository["id"],
-                read_change,
-            )
-            or None
+        credit = closing_changes and github_linked_credit(
+            issue,
+            closing_changes,
+            matching_labels[0],
+            latest_close,
+            issue_closed_at,
+            read_change,
+            closing_pull_url,
         )
+        if credit:
+            return credit
+        credit = reportable_pulls and maintainer_linked_credit(
+            issue,
+            reportable_pulls,
+            timeline,
+            issue_closed_at,
+            user_id,
+            repository["id"],
+            read_change,
+        )
+        if credit and api.has_token():
+            _, closing_event = latest_close
+            closing_pull = read_closing_pull_url(api, issue, closing_event)
+            if closing_pull not in (None, github_url(credit["ref"])):
+                return None  # The merge of another pull request closed the issue, not the user after a check.
+        return credit
 
     credits, suggestions = {}, []
     for issue, changes in sorted(links_to_check.items()):

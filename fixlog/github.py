@@ -15,6 +15,7 @@ import urllib.request
 from .closing import (
     closing_commit_sha,
     discover_links,
+    has_type,
     issues_after_closing_words,
     issue_timeline,
     mentioned_issues,
@@ -58,7 +59,7 @@ def description_of_request(path):
         if is_repository_name(repository):
             artifact = parts[4] if len(parts) > 4 else ""
             if re.fullmatch(
-                r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40})",
+                r"(?:issues/(?:comments/)?[0-9]+(?:/timeline)?|pulls/[0-9]+|commits/[0-9a-f]{40}(?:/pulls)?)",
                 artifact,
             ):
                 return f"{repository}/{artifact}"
@@ -148,7 +149,7 @@ class GitHub:
         advice = "." if self.has_token() else ", or set FIXLOG_GITHUB_TOKEN for a higher limit."
         return Problem(
             f"GitHub's request limit is used up (reading {request_description}). Nothing was written. "
-            f"Try again later{advice} If every sync stops here, set a later 'since'."
+            f"Try again later{advice} If every sync stops here, set a later 'since' or follow fewer repositories."
         )
 
     def get(self, path):
@@ -221,6 +222,31 @@ def author_id(answer, kind):
     return account["id"]
 
 
+def change_author_id(api, answer, ref, user_id):
+    """The account that a pull request or commit belongs to, or None if no single account is known.
+
+    GitHub makes whoever presses the merge button the author of the merge commit. If the user merged someone else's
+    pull request that way, the change is the work of whoever opened it.
+    """
+    repository, kind, sha = ref_parts(ref)
+    author = author_id(answer, kind)
+    if kind == "!" or author != user_id:
+        return author
+    need(isinstance(answer.get("parents"), list), "Missing list of a commit's parents.")
+    if len(answer["parents"]) < 2:
+        return author
+    pulls, _ = api.get(f"/repos/{repository}/commits/{sha}/pulls?per_page=100")
+    need(
+        isinstance(pulls, list)
+        and all(has_type(pull, {"merge_commit_sha": (str, None)}) for pull in pulls),
+        "Malformed list of a commit's pull requests.",
+    )
+    openers = {author_id(pull, "!") for pull in pulls if pull["merge_commit_sha"] == sha}
+    if len(openers) > 1:
+        return None
+    return openers.pop() if openers else author
+
+
 def user_id_of(api, login):
     account, _ = api.get("/users/" + login)
     need(
@@ -289,7 +315,7 @@ def found_repository(artifact_url, source):
 
 
 def search(api, source, user, user_id, kind, since):
-    """The user's issues, pull requests or commits in a source, each with its text or commit message."""
+    """The user's issues, pull requests or commits in a source, each with its title and text or its commit message."""
     searches_commits = kind == "@"
     extra_terms = "" if searches_commits else (" is:pr" if kind == "!" else " is:issue")
     date_term = {"@": "author-date", "#": "created", "!": "updated"}[kind]
@@ -301,7 +327,7 @@ def search(api, source, user, user_id, kind, since):
         f"{search_scope(source)} author:{user}{extra_terms}",
         date_term,
     )
-    text_by_ref = {}
+    texts_by_ref = {}
     for artifact_url, item in items_by_url.items():
         repository = found_repository(artifact_url, source)
         if searches_commits:
@@ -329,12 +355,12 @@ def search(api, source, user, user_id, kind, since):
             "Search returned a different artifact or author; retry.",
         )
         commit = item.get("commit")
-        text_by_ref[ref] = (
-            item.get("body")
+        texts_by_ref[ref] = (
+            (item.get("title"), item.get("body"))
             if not searches_commits
-            else (commit.get("message") if isinstance(commit, dict) else None)
+            else (commit.get("message") if isinstance(commit, dict) else None,)
         )
-    return text_by_ref
+    return texts_by_ref
 
 
 def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
@@ -370,10 +396,12 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
         except NotPublicOnGitHub:
             continue  # Moved, deleted or made private since GitHub built its search index.
-        if author_id(commit, "@") == user_id and issue in issues_after_closing_words(
-            repository, commit["commit"].get("message")
+        ref = f"{repository}@{closing_sha}"
+        if (
+            issue in issues_after_closing_words(repository, commit["commit"].get("message"))
+            and change_author_id(api, commit, ref, user_id) == user_id
         ):
-            issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
+            issues_and_commits.append((issue, ref))
     return issues_and_commits
 
 
@@ -440,7 +468,7 @@ def read_artifact(api, ref, user_id, repository_facts, default_tips, optional=Fa
             commit_facts(api, answer, repository, number_or_sha, repository_facts, default_tips),
             {},
         )
-    author = author_id(answer, kind)
+    author = author_id(answer, kind) if kind == "#" else change_author_id(api, answer, ref, user_id)
     return {"own": author == user_id, "author_id": author, **facts}, details
 
 
@@ -523,13 +551,13 @@ def pull_request_facts(api, answer, repository, number, repository_facts, defaul
         state = "merged-default"
     else:
         state = "merged-not-contained" if went_into_default_branch else "merged-other"
-    merged_at, body = utc_moment(answer["merged_at"]), answer.get("body")
+    merged_at = utc_moment(answer["merged_at"])
     return (
         {"state": state, "date": merged_at.date().isoformat(), "sha": merge_sha},
         {
             "merged_at": merged_at,
             "branch": base["ref"],
-            "body": body if isinstance(body, str) else "",
+            "title_and_text": (answer.get("title"), answer.get("body")),
         },
     )
 
@@ -573,12 +601,13 @@ def collect(api, config, previous=None):
     )  # For each issue, the changes to look at and whether they are named as closing it.
     for source in sorted(sources):
         for kind in "#!" if wildcard_owner(source) else "#!@":
-            for ref, text in search(api, source, user, user_id, kind, config.get("since")).items():
+            for ref, texts in search(api, source, user, user_id, kind, config.get("since")).items():
                 found_refs.add(ref)
-                for issue, says_it_closes in mentioned_issues(ref, text).items():
-                    possible_links[issue][ref] = says_it_closes or possible_links[issue].get(
-                        ref, False
-                    )
+                for text in texts:
+                    for issue, says_it_closes in mentioned_issues(ref, text).items():
+                        possible_links[issue][ref] = says_it_closes or possible_links[issue].get(
+                            ref, False
+                        )
         if wildcard_owner(source):
             for issue, commit in commits_that_closed_bugs(
                 api, source, user_id, bug_labels(config), config.get("since")

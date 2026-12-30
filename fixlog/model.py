@@ -231,12 +231,23 @@ def test_links_and_stale_paths(entry, snapshot):
     if not tests:
         return [], []
     credited_revisions = {
-        (change, facts["sha"]) for change, facts in credited_changes(entry, snapshot)
+        change: facts["sha"] for change, facts in credited_changes(entry, snapshot)
     }
     links, stale_paths = [], []
-    for change, sha, path in tests:
-        if (change, sha) in credited_revisions:
-            repository, _, _ = ref_parts(change)
+    for tested_change, sha, path in tests:
+        repository, _, _ = ref_parts(tested_change)
+        # A pull request and its merge commit are one change, so a test of either is a test of the other.
+        changes_at_this_revision = [
+            change
+            for change, credited_sha in credited_revisions.items()
+            if credited_sha == sha and ref_parts(change)[0] == repository
+        ]
+        if changes_at_this_revision:
+            change = (
+                tested_change
+                if tested_change in changes_at_this_revision
+                else changes_at_this_revision[0]
+            )
             file, separator, lines = path.partition("#")
             links.append(
                 (
@@ -464,7 +475,7 @@ class ChangeState(NamedTuple):
     kind: str
     on_default_branch: (
         bool | None
-    )  # What a comparison with the default branch showed. None: they weren't compared.
+    )  # Whether the recorded tip of the default branch has it. None: the records may name no tip.
     credit_rank: int
     label: str
     description: str

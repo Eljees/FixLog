@@ -13,7 +13,7 @@ These are the exact rules. The [guide](GUIDE.md) has the steps for using FixLog,
 
 FixLog adds an entry when GitHub shows which of your changes closed a bug. If a change of yours names an issue but the conditions below aren't all met, the possible fix waits in `fixlog review`. The exception is a commit without a pull request if you [track a whole account](#all-repositories-of-an-account).
 
-**Where it looks:** FixLog reads the descriptions of your pull requests and the messages of your commits for `Fixes #42`, `Closes #42` or `Resolves #42`, also in the middle of a sentence. Other forms such as `fix` or `closed` work too, and so does the full link to an issue in place of `#42`. The title of a pull request isn't read. The issue has to be in the same repository. To name two issues, repeat the word: `Fixes #42, fixes #43`. In a pull request, FixLog also reads lines that start with `Refs`, such as `Refs #42, #43`. All these words only show FixLog where to look. They never count as proof.
+**Where it looks:** FixLog reads the titles and descriptions of your pull requests and the messages of your commits for `Fixes #42`, `Closes #42` or `Resolves #42`, also in the middle of a sentence. Other forms such as `fix` or `closed` work too, and so does the full link to an issue in place of `#42`. The issue has to be in the same repository. To name two issues, repeat the word: `Fixes #42, fixes #43`. In a pull request, FixLog also reads lines that start with `Refs`, such as `Refs #42, #43`. All these words only show FixLog where to look. They never count as proof.
 
 There are two kinds of proof.
 
@@ -50,7 +50,8 @@ Here `trunk` is the branch that the pull request was merged into, and the first 
 - The issue has one of your bug labels, or no label at all.
 - You opened the pull request. It was merged, the default branch has its merge commit now, and the repository isn't a fork.
 - The issue's timeline names that pull request and its merge commit.
-- The comment doesn't call the fix partial or unfinished, for example with `partly fixed`, `not fixed`, `still fails` or `pending verification`. The pull request doesn't say `partly fixes #42` or the like.
+- The comment doesn't call the fix partial or unfinished, for example with `partly fixed`, `not fixed`, `still fails` or `pending verification`. Neither the title nor the description of the pull request says `partly fixes #42` or the like.
+- GitHub doesn't name another pull request as what closed the issue. FixLog can only ask this with a token, which every run on GitHub has.
 
 Such an entry rests on your word, and `fixlog today` marks it as `maintainer-linked`. FixLog doesn't repeat your check, doesn't compare the two closing times, and can't tell from an issue without a label that it was a bug. If your comments name different pull requests, FixLog doesn't pick the newer one. They wait in `fixlog review`.
 
@@ -82,6 +83,8 @@ Every sync checks the automatic entries again, even if the description of the pu
 - the issue loses its bug label, or you change `bug_labels`, or
 - the change is no longer on the default branch.
 
+If GitHub named your pull request or commit, the entry stays even after you change `Fixes #42` to `Partly fixes #42`. To stop counting it, link the change with `--partial`.
+
 If the entry is in your `fixlog.json` too, for example with a title of your own or a linked test, it stays, but it no longer counts. It then shows the label **No attributable implementation**, or **Reported** if you opened the issue.
 
 Earlier versions of your log stay in its Git history. If GitHub's answer is missing or incomplete, nothing is replaced.
@@ -96,6 +99,7 @@ FixLog knows you by the number of your GitHub account, not by your login, your G
 
 - A pull request belongs to the account that opened it, even if others wrote some of its lines.
 - A commit belongs to the GitHub account that its author is linked to. A line such as `Co-authored-by:` in a commit message doesn't make it yours.
+- If you merge someone else's pull request, the merge commit isn't your change, even though GitHub names you as its author.
 - Commenting on an issue, being assigned to it or closing it doesn't make a change yours.
 
 ### All repositories of an account

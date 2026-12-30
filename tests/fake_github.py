@@ -16,7 +16,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.accounts, self.repositories, self.issues, self.pulls, self.commits = {}, {}, {}, {}, {}
-        self.commits_off_main, self.closing_records = {}, {}
+        self.commits_off_main, self.commits_of_pulls, self.closing_records = {}, {}, {}
         self.requested_paths, self.requested_closings = [], []
         self.token = "token"
         self.last_id = 100
@@ -61,7 +61,15 @@ class FakeGitHub:
         }
 
     def add_commit(
-        self, repository, by, message, *, at="2026-01-10T12:00:00Z", committer=None, branch="main"
+        self,
+        repository,
+        by,
+        message,
+        *,
+        at="2026-01-10T12:00:00Z",
+        committer=None,
+        branch="main",
+        is_merge=False,
     ):
         """Push a commit. As on GitHub, "Fixes #4" in its message closes issue 4 once the default branch has it.
         by is None for an author whose email belongs to no account."""
@@ -74,6 +82,7 @@ class FakeGitHub:
             "author": self.accounts.get(by),
             "committer": self.accounts[committer or by],
             "commit": {"message": message, "author": {"date": at}, "committer": {"date": at}},
+            "parents": [{"sha": "0" * 40}, {"sha": "1" * 40}][: 2 if is_merge else 1],
             "repository": {"full_name": repository},
         }
         if branch == "main":
@@ -98,23 +107,36 @@ class FakeGitHub:
         message=None,
         base="main",
         head=None,
+        title="A change",
+        merged_by=None,
     ):
         """Merge a pull request into base, with a commit that has the same text unless message is another one.
+        With merged_by, that account pressed the button for a merge commit. GitHub makes it the commit's author.
         With head, it brings the commits of that branch along. Into main, it closes the issues that its text names.
         """
         url = f"https://github.com/{repository}/pull/{number}"
+        commits_of_pull = self.commits_of_pulls[repository, number] = set()
         for (name, sha), branch in list(self.commits_off_main.items()):
             if (name, branch) == (repository, head):
                 del self.commits_off_main[name, sha]
+                commits_of_pull.add(sha)
                 commit = self.commits[name, sha]["commit"]
                 self.close_named_issues(repository, commit["message"], by=by, at=at, commit_sha=sha)
+        if merged_by and message is None:
+            message = f"Merge pull request #{number} from {by}/fix\n\n{title}"
         merge_sha = self.add_commit(
-            repository, by, body if message is None else message, at=at, branch=base
+            repository,
+            merged_by or by,
+            body if message is None else message,
+            at=at,
+            branch=base,
+            is_merge=bool(merged_by),
         )
         if base == "main":
             self.close_named_issues(repository, body, by=by, at=at, pull_url=url)
         self.pulls[repository, number] = {
             "number": number,
+            "title": title,
             "html_url": url,
             "user": self.accounts[by],
             "state": "closed",
@@ -214,6 +236,13 @@ class FakeGitHub:
                 raise NotPublicOnGitHub(
                     f"GitHub returned HTTP 422 for {repository_name}/commits/{ident}."
                 )
+            if below_repository[2:] == ["pulls"]:
+                return [
+                    pull
+                    for (name, number), pull in self.pulls.items()
+                    if name == repository_name
+                    and ident in {pull["merge_commit_sha"], *self.commits_of_pulls[name, number]}
+                ]
             return self.commits[repository_name, newest_sha if ident == "main" else ident]
         if artifact_type == "compare":
             sha = ident.split("...")[0]

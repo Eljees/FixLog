@@ -413,7 +413,7 @@ class Closure(unittest.TestCase):
                 self.assertIn(b"A chosen title", doc)
                 self.assertIn(b"Keep the exact closing event.", doc)
                 self.assertIn(b"GitHub closed the issue with this change", doc)
-                self.assertIn(f"/issues/events/{accepted['event_id']}".encode(), doc)
+                self.assertIn(f"/issues/4#event-{accepted['event_id']}".encode(), doc)
         self.cli("add", REPO + "#4", "--reference", REPO + "!9")
         self.cli("sync")
         state, doc = self.outputs()

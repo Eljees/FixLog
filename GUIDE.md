@@ -201,7 +201,7 @@ fixlog exclude 'example/project#42' --undo
 ```
 
 - **Without the command:** you can do this on GitHub's website too. Add the ID to `exclude` in [`fixlog.json`](#edit-fixlogjson-by-hand). If your log has no such file, create it with this one line: `{"version": 1, "entries": [], "exclude": ["example/project#42"]}`
-- **Hide the issue, not only its pull request.** Otherwise the entry can come back at the next sync, with the merge commit as the fix.
+- **Hide the issue, not only its pull request or commit.** Otherwise the entry can come back at the next sync, with the other one as the fix.
 - **A suggestion of `fixlog review`:** you can hide it in the same way. In `fixlog review --all`, an issue, its pull request and its commits each have a line of their own, so hide each one.
 - **A change that an entry of yours links:** first hide that entry, or take the link out of `fixlog.json`.
 
@@ -293,7 +293,7 @@ Your log updates [once a day](#when-your-log-updates). To update it now, select 
 
 1. Is the issue closed **as completed**, and not as "not planned"?
 2. Does the issue have the label `bug`, or one from your [`bug_labels`](#change-a-setting) setting?
-3. Does the description of your pull request, or the message of your commit, say `Fixes #42` with the issue's number? The title of a pull request or a link in GitHub's sidebar isn't enough. You can add the words after the merge too.
+3. Does the title or description of your pull request, or the message of your commit, say `Fixes #42` with the issue's number? A link in GitHub's sidebar isn't enough. You can add the words after the merge too.
 4. Did your GitHub account open the pull request, or write the commit?
 5. Is your change on the project's default branch? A change that is only in a fork or in another branch doesn't count.
 6. Do your settings cover it? Look at [`repositories`](#change-a-setting), [`since`](HOW-IT-WORKS.md#what-since-leaves-out), [`months`](#more-about-months) and the [`exclude`](#hide-an-entry) list.
@@ -313,7 +313,7 @@ If all of this is true, someone probably closed the issue by hand. GitHub then d
 | `in the "repositories" setting` | An entry or an `exclude` line in your `fixlog.json` names a project that your settings don't cover. Add the project to [`repositories`](#change-a-setting), or take that line out. |
 | `Stale refresh` or `moved during synchronization` | Something was pushed to your log or to one of your projects during the run. Select **Run workflow** on the default branch to start a new run. Don't rerun the old one. |
 | `Search incomplete or at the API result cap` | Run it once more. If the message stays, there is too much to look through at once: set [`since`](#change-a-setting), or move it to a later day. FixLog then doesn't look for older fixes. |
-| `request limit is used up` or `GitHub returned HTTP 503` | Try again later. On your computer, a [token](HOW-IT-WORKS.md#what-a-sync-checks) gives you a higher limit. If every run stops with the first message, your history is too long for one run: set [`since`](#change-a-setting), or move it to a later day. |
+| `request limit is used up`, `GitHub returned HTTP 503` or `GitHub returned an error` | Try again later. On your computer, a [token](HOW-IT-WORKS.md#what-a-sync-checks) gives you a higher limit. If every run stops with the first message, there is too much to read in one run: set [`since`](#change-a-setting) to a later day, or name fewer repositories. Fixes that are already in your log are read again in every run, whatever `since` says. |
 | `isn't public under this name any more` | Use the repository's new name in your settings and entries. If it is gone or private, take it out of both. |
 | `Profile user changed` | This log was made for another GitHub login. Set [`user`](#change-a-setting) back, or start a new log for the new one. If you renamed your account, only a new log works. |
 | `Repository identity changed` | A repository was deleted and made again under the same name. Take it out of [`repositories`](#change-a-setting), and your own entries for it out of `fixlog.json`. Let FixLog run once, then put both back. With `your-login/*`, name your other repositories for that one run. |

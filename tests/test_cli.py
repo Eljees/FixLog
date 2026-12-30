@@ -136,6 +136,7 @@ class API:
                 "html_url": BASE + "/commit/" + SHA,
                 "sha": SHA,
                 "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}},
+                "parents": [{"sha": "0" * 40}],
             }, False
         if path.startswith(base + "/compare/"):
             return deepcopy(self.compare), False
