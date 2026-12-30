@@ -16,20 +16,10 @@ default_branch_ref="refs/heads/$default_branch"
   stop "Refusing refresh: $GITHUB_REF is not the exact default branch $default_branch_ref."
 
 checkout_sha=$(git rev-parse --verify HEAD 2>/dev/null) || lookup_failed
-remote_head_listing=$(git ls-remote --symref --exit-code origin HEAD 2>/dev/null) || lookup_failed
-remote_ref=
-remote_sha=
-while IFS=$'\t' read -r listed_value listed_ref; do
-  [[ "$listed_ref" == HEAD ]] || continue
-  if [[ "$listed_value" == "ref: refs/heads/"* && -z "$remote_ref" ]]; then
-    remote_ref=${listed_value#ref: }
-  elif [[ "$listed_value" =~ ^[0-9a-f]{40}$ && -z "$remote_sha" ]]; then
-    remote_sha=$listed_value
-  else
-    lookup_failed
-  fi
-done <<< "$remote_head_listing"
-[[ -n "$remote_sha" ]] && git check-ref-format "$remote_ref" || lookup_failed
+remote_head=$(git ls-remote --symref --exit-code origin HEAD 2>/dev/null) || lookup_failed
+remote_ref=$(awk -F'\t' '$2 == "HEAD" && sub(/^ref: /, "", $1) {print $1}' <<< "$remote_head")
+remote_sha=$(awk -F'\t' '$2 == "HEAD" && $1 !~ /^ref: / {print $1}' <<< "$remote_head")
+[[ "$remote_ref" == refs/heads/* && "$remote_sha" =~ ^[0-9a-f]{40}$ ]] || lookup_failed
 if [[ "$remote_ref" != "$default_branch_ref" || "$remote_sha" != "$checkout_sha" ]]; then
   printf 'Stale refresh: checkout %s (%s); origin default head %s (%s).\n' \
     "$checkout_sha" "$default_branch_ref" "$remote_sha" "$remote_ref" >&2
