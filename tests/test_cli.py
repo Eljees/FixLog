@@ -14,9 +14,8 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from fixlog.cli import main
-from fixlog.closing import MissingArtifact
-from fixlog.github import GitHub, search
-from fixlog.model import Problem
+from fixlog.github import GitHub, collect, search
+from fixlog.model import MissingArtifact, Problem
 from fixlog.render import MARK
 
 REPO = "octo/project"
@@ -541,6 +540,19 @@ class Run(unittest.TestCase):
                 saved = json.loads(self.outputs()[0])
                 self.assertEqual(saved["counted"], [])
                 self.assertIsNone(saved["items"][ref]["author_id"])
+
+    def test_a_new_snapshot_that_breaks_a_rule_is_not_saved(self):
+        self.cli("sync")
+        saved = self.outputs()
+
+        def collect_without_author_id(*arguments):
+            snapshot = collect(*arguments)
+            del snapshot["items"][REPO+"!9"]["author_id"]
+            return snapshot
+
+        with patch("fixlog.cli.collect", collect_without_author_id):
+            self.assertIn("Missing numeric account identity of an author", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), saved)
 
     def test_a_malformed_author_stops_the_sync_and_keeps_the_saved_fix(self):
         # None of these says that there is no account, so none of them may take a credit away.

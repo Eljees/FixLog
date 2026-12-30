@@ -479,8 +479,7 @@ class Closure(unittest.TestCase):
         self.assertNotIn("auto", json.loads(self.outputs()[0]))
         self.assertNotIn(b"**Merged**", self.outputs()[1])
 
-    def fail_issue_read(self, code):
-        path = f"/repos/{REPO}/issues/4"
+    def fail_read(self, path, code):
         api = self.api.get
         transport = GitHub()
         failure = HTTPError("https://api.github.com" + path, code, "service response", {}, None)
@@ -496,28 +495,30 @@ class Closure(unittest.TestCase):
 
     def test_unavailable_hint_is_not_an_authoritative_read_failure(self):
         for code in (301, 404, 410):
-            with self.subTest(code=code), self.fail_issue_read(code):
+            with self.subTest(code=code), self.fail_read(f"/repos/{REPO}/issues/4", code):
                 self.cli("sync")
                 self.cli("check")
                 self.assertNotIn("auto", json.loads(self.outputs()[0]))
                 self.assertNotIn("Suggested public links", self.cli("review"))
         before = self.outputs()
-        with self.fail_issue_read(403):
+        with self.fail_read(f"/repos/{REPO}/issues/4", 403):
             self.assertIn(f"HTTP 403 for {REPO}/issues/4", self.cli("sync", rc=2))
         self.assertEqual(before, self.outputs())
 
-    def test_unavailable_known_issue_or_forbidden_read_preserves_the_snapshot(self):
+    def test_unavailable_known_issue_or_change_or_forbidden_read_preserves_the_snapshot(self):
         for curated in (False, True):
             self.config["entries"] = [self.entry] if curated else []
             self.save()
             self.cli("sync")
             before = self.outputs()
-            for code in (301, 404, 410, 403):
-                with self.subTest(code=code, curated=curated), self.fail_issue_read(code):
-                    error = self.cli("sync", rc=2)
-                    self.assertIn(f"HTTP {code}", error)
-                    self.assertIn(f"{REPO}/issues/4", error)
-                    self.assertEqual(before, self.outputs())
+            for artifact in ("issues/4", "pulls/9"):
+                for code in (301, 404, 410, 403):
+                    with (self.subTest(artifact=artifact, code=code, curated=curated),
+                          self.fail_read(f"/repos/{REPO}/{artifact}", code)):
+                        error = self.cli("sync", rc=2)
+                        self.assertIn(f"HTTP {code}", error)
+                        self.assertIn(f"{REPO}/{artifact}", error)
+                        self.assertEqual(before, self.outputs())
 
     def test_inline_hint_does_not_grant_credit_without_an_exact_close(self):
         self.api.pulls[9]["body"] = "Fix overflow (fixes #4)"
@@ -529,6 +530,14 @@ class Closure(unittest.TestCase):
         self.api.events = [self.api.event()]
         self.cli("sync")
         self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["event_id"], 88)
+
+    def test_a_pull_request_that_also_lists_the_issue_as_a_reference_is_credited(self):
+        for body in ("Refs #4.\n\nFixes #4.", "Fixes #4.\n\nRefs #4."):
+            with self.subTest(body=body):
+                self.api.pulls[9]["body"] = body
+                (self.root/"data"/"records.json").unlink(missing_ok=True)
+                self.cli("sync")
+                self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"!9")
 
     def test_hint_parser_matches_inline_and_multiple_targets_but_not_partial_or_other_repos(self):
         for text, numbers in (

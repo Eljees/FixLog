@@ -84,6 +84,16 @@ class MaintainerLinks(unittest.TestCase):
                 self.api.issues[4]["labels"] = [{"name": name}]
                 self.assert_only_suggestion(self.observe())
 
+    def test_an_issue_without_a_label_list_is_not_unlabeled(self):
+        self.assert_report(self.observe())
+        saved = self.outputs()
+        for issue_fields in ({}, {"labels": None}):
+            with self.subTest(issue_fields=issue_fields):
+                self.api.issues[4].pop("labels", None)
+                self.api.issues[4].update(issue_fields)
+                self.cli("sync", rc=2)
+                self.assertEqual(self.outputs(), saved)
+
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])

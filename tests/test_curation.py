@@ -113,6 +113,16 @@ class Journal(unittest.TestCase):
         self.cmd("add", REPO+"#4", "--full", REPO+"!9")
         self.assertEqual(json.loads(self.cfg.read_bytes())["entries"], config["entries"])
 
+    def test_changing_a_relation_keeps_the_order_of_the_links(self):
+        self.cmd("add", REPO+"#4", "--title", "Ordered by hand")
+        config = json.loads(self.cfg.read_bytes())
+        by_hand = [{"ref": REPO+"!9", "relation": "full"}, {"ref": REPO+"!10", "relation": "reference"}]
+        config["entries"][0]["implementations"] = by_hand
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("add", REPO+"#4", "--partial", REPO+"!9")
+        self.assertEqual(json.loads(self.cfg.read_bytes())["entries"][0]["implementations"],
+                         [{**by_hand[0], "relation": "partial"}, by_hand[1]])
+
     def test_an_entry_added_after_the_last_sync_does_not_stop_the_review(self):
         self.cmd("sync")
         self.cmd("add", REPO+"#6", "--title", "Not read from GitHub yet", "--full", REPO+"!9")
