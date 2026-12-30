@@ -21,6 +21,9 @@ on:
       issue_titles:
         description: "true shows an issue's own title from GitHub if you typed none. Default: false."
         type: string
+      layout:
+        description: "How the README shows the fixes: table, or list for three short lines each. Default: table."
+        type: string
 
 permissions:
   contents: write

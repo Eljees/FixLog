@@ -335,7 +335,7 @@ def validated_config(config):
     need_fields(
         config,
         ("version", "user", "repositories", "entries", "exclude"),
-        ("since", "bug_labels", "months", "issue_titles"),
+        ("since", "bug_labels", "months", "issue_titles", "layout"),
     )
     labels = config.get("bug_labels", ["bug"])
     need(
@@ -367,6 +367,10 @@ def validated_config(config):
     need(
         type(config.get("issue_titles", False)) is bool,
         'The "issue_titles" must be true or false.',
+    )
+    need(
+        config.get("layout", "table") in ("table", "list"),
+        'The "layout" must be "table" or "list".',
     )
     excluded_refs = config["exclude"]
     need(

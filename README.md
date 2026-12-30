@@ -38,6 +38,7 @@ You need one file in a new repository. FixLog writes the README and the records.
          # repositories: your-login/*, another-owner/project
          # months: 12
          # issue_titles: true
+         # layout: list
          # since: 2026-01-31
          # user: your-login
    ```
