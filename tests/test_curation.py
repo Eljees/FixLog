@@ -15,7 +15,7 @@ from fixlog.cli import main
 from tests.test_cli import API, BASE, REPO, SHA, pr
 
 
-class Journal(unittest.TestCase):
+class CuratedLog(unittest.TestCase):
     def setUp(self):
         sandbox = tempfile.TemporaryDirectory()
         self.addCleanup(sandbox.cleanup)

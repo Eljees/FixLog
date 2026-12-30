@@ -10,7 +10,7 @@ import tempfile
 
 from .curation import RELATIONS, config_after_add, config_after_exclude
 from .github import GitHub, collect
-from .model import (Problem, credited_changes, entry_refs, entry_subject, github_url, is_date, journal_entries, need,
+from .model import (Problem, credited_changes, entry_refs, entry_subject, github_url, is_date, visible_entries, need,
                     need_snapshot_for, normalize_github_login, normalize_repository_name, ref_parts, review_suggestions,
                     test_links_and_stale_paths, validate_snapshot, validated_config)
 from .render import MARK, render
@@ -104,7 +104,7 @@ def snapshot_facts_to_compare(snapshot, include_candidates=True):
 
 def activity_on_date(config, snapshot, date):
     lines = [f"Recorded fix activity for {date} UTC (saved observations):"]
-    for entry in sorted(journal_entries(config, snapshot), key=entry_subject):
+    for entry in sorted(visible_entries(config, snapshot), key=entry_subject):
         issue_or_change = entry_subject(entry)
         changes = sorted(change for change, facts in credited_changes(entry, snapshot) if facts["date"] == date)
         if changes:
@@ -200,12 +200,12 @@ def save_curation(log, config):
     names_in_file = {"version", "entries", "exclude", *(log.fixlog_json or {})}
     replace_file(log.root/FIXLOG_JSON,
                  json_bytes({name: value for name, value in config.items() if name in names_in_file}))
-    print("Updated fixlog.json. Run 'fixlog sync' to refresh the journal.")
+    print("Updated fixlog.json. Run 'fixlog sync' to bring the log up to date.")
 
 
 def review(log, args):
     snapshot = log.saved_snapshot()
-    entries = list(journal_entries(log.config, snapshot))
+    entries = list(visible_entries(log.config, snapshot))
     suggestions = review_suggestions(log.config, snapshot)
     for entry in entries:
         _, stale_paths = test_links_and_stale_paths(entry, snapshot)
@@ -263,7 +263,7 @@ def refreshed_snapshot(log, changes_only):
         validate_snapshot(log.records, before_sync=True)
         need(log.records["user"] == log.config["user"], "Profile user changed; initialize a separate history.")
     snapshot = collect(GitHub(), log.config, log.records)
-    snapshot["counted"] = sorted(entry_subject(entry) for entry in journal_entries(log.config, snapshot)
+    snapshot["counted"] = sorted(entry_subject(entry) for entry in visible_entries(log.config, snapshot)
                                  if any(True for _ in credited_changes(entry, snapshot)))
     snapshot["checked"] = utc_today()
     if log.workflow_record:
@@ -297,7 +297,7 @@ COMMANDS = {"add": add, "exclude": exclude, "today": today, "review": review, "c
 
 def run(args):
     need(not any((args.root/path).is_symlink() for path in (FIXLOG_JSON, RECORDS.parent, RECORDS, README, LOCK)),
-         "Journal configuration, data and README must not be symbolic links.")
+         "fixlog.json, the data folder and README.md must not be symbolic links.")
     if args.command == "init":
         init(args.root, args)
         return
@@ -334,7 +334,7 @@ def main(argv=None):
     today_parser.add_argument("--date", metavar="YYYY-MM-DD", help="select a UTC date (default: today)")
     review_parser = commands.add_parser("review", help="show suggested links awaiting curation")
     review_parser.add_argument("--all", action="store_true", help="also list all uncurated public IDs")
-    for name, description in [("sync", "refresh GitHub facts and render the journal"),
+    for name, description in [("sync", "refresh GitHub facts and write the README"),
                               ("build", "rebuild Markdown offline"),
                               ("check", "validate records and generated README offline")]:
         command_parser = commands.add_parser(name, help=description)

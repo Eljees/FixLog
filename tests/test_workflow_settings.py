@@ -56,7 +56,7 @@ class WorkflowSettings(unittest.TestCase):
     def counted(self):
         return self.records()["counted"]
 
-    def journal(self, **content):
+    def write_fixlog_json(self, **content):
         (self.root/"fixlog.json").write_text(json.dumps({"version": 1, "entries": [], "exclude": [], **content}))
 
     def test_without_any_value_the_log_covers_its_owners_public_repositories(self):
@@ -73,7 +73,7 @@ class WorkflowSettings(unittest.TestCase):
 
         self.on_github("sync")
         self.assertEqual(linked_files(), [WORKFLOW_PATH, "data/records.json"])
-        self.journal()
+        self.write_fixlog_json()
         self.on_github("sync")
         self.assertEqual(linked_files(), ["fixlog.json", "data/records.json"])
 
@@ -119,21 +119,21 @@ class WorkflowSettings(unittest.TestCase):
             self.cli("check")
 
     def test_a_setting_in_both_files_has_to_agree(self):
-        self.journal(repositories=["octo/lamp"])
+        self.write_fixlog_json(repositories=["octo/lamp"])
         self.on_github("sync", repositories="octo/lamp")
         self.assertIn('"repositories" has one value', self.on_github("sync", rc=2, repositories="octo/compass"))
         self.on_github("sync", repositories="octo/lamp")
-        self.journal(repositories=["octo/lamp"], since="2026-01-01")
+        self.write_fixlog_json(repositories=["octo/lamp"], since="2026-01-01")
         self.cli("check")
-        self.journal(repositories=["octo/compass"])
+        self.write_fixlog_json(repositories=["octo/compass"])
         self.assertIn('"repositories" has one value', self.cli("check", rc=2))
 
     def test_an_edit_on_a_computer_writes_no_setting_into_fixlog_json(self):
         self.on_github("sync")
         self.cli("add", "octo/lamp#4", "--title", "The lamp flickered")
         self.cli("exclude", "octo/compass#4")
-        journal = json.loads((self.root/"fixlog.json").read_text())
-        self.assertEqual(sorted(journal), ["entries", "exclude", "version"])
+        fixlog_json = json.loads((self.root/"fixlog.json").read_text())
+        self.assertEqual(sorted(fixlog_json), ["entries", "exclude", "version"])
         self.on_github("sync")
         self.assertIn(b"The lamp flickered", self.outputs()[1])
         self.assertNotIn(b"compass", self.outputs()[1])
@@ -150,14 +150,14 @@ class WorkflowSettings(unittest.TestCase):
                                   ({"user": "octo"}, 'has no "repositories"')):
             with self.subTest(content=content):
                 if content is not None:
-                    self.journal(**content)
+                    self.write_fixlog_json(**content)
                 message = self.cli("sync", rc=2)
                 self.assertIn(expected, message)
                 self.assertIn("pull", message)
         self.assertEqual(self.github.requested_paths, [])
 
     def test_settings_in_fixlog_json_alone_leave_no_trace_of_the_workflow(self):
-        self.journal(user="octo", repositories=["octo/lamp"])
+        self.write_fixlog_json(user="octo", repositories=["octo/lamp"])
         self.cli("sync")
         from_computer = self.outputs()
         self.on_github("sync", handed_over="")
@@ -166,7 +166,7 @@ class WorkflowSettings(unittest.TestCase):
 
     def test_a_log_can_move_back_to_settings_in_fixlog_json(self):
         self.on_github("sync")
-        self.journal(user="octo", repositories=["octo/lamp"])
+        self.write_fixlog_json(user="octo", repositories=["octo/lamp"])
         self.workflow.unlink()
         self.cli("sync")
         self.assertNotIn("workflow", self.records())

@@ -69,7 +69,7 @@ class LocalRefresh:
         (self.writer / "README.md").write_text("Earlier view\n")
         (self.writer / "data/records.json").write_text("{}\n")
         self.git("add", "--all", cwd=self.writer)
-        self.git("commit", "-m", "Initial journal", cwd=self.writer)
+        self.git("commit", "-m", "Initial log", cwd=self.writer)
         self.git("push", cwd=self.writer)
         self.git("clone", str(self.origin), str(self.job))
         self.original = self.remote_head()

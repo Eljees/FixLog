@@ -3,7 +3,7 @@
 from copy import deepcopy
 import re
 
-from .model import (credited_changes, entry_subject, journal_entries, need, need_tracked_ref, ref_parts,
+from .model import (credited_changes, entry_subject, visible_entries, need, need_tracked_ref, ref_parts,
                     tests_in_earlier_format, validated_config, validated_test_path)
 
 GITHUB_LINK = re.compile(r"https://github\.com/([^/]+/[^/]+)/(issues|pull|commit)/([^/]+)(?:/)?\Z")
@@ -41,7 +41,7 @@ def config_after_add(config, args, snapshot):
          "Restore the excluded subject with 'fixlog exclude TARGET --undo' before editing it.")
     entry = next((entry for entry in config["entries"] if entry_subject(entry) == issue_or_change), None)
     if entry is None:
-        shown_entries = journal_entries(config, snapshot) if snapshot else ()
+        shown_entries = visible_entries(config, snapshot) if snapshot else ()
         shown_title = next((shown_entry["title"] for shown_entry in shown_entries
                             if entry_subject(shown_entry) == issue_or_change), None)
         title = args.title if args.title is not None else shown_title
@@ -64,7 +64,7 @@ def config_after_add(config, args, snapshot):
     if len(links) > len(entry["implementations"]):
         entry["implementations"] = [links[change] for change in sorted(links)]
     if args.test:
-        shown_entry = next(shown_entry for shown_entry in journal_entries(config, snapshot)
+        shown_entry = next(shown_entry for shown_entry in visible_entries(config, snapshot)
                            if entry_subject(shown_entry) == issue_or_change)
         link_tests(entry, {validated_test_path(value) for value in args.test}, requested_relations,
                    dict(credited_changes(shown_entry, snapshot)))

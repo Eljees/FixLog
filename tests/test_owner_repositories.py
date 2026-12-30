@@ -83,7 +83,7 @@ class OwnerRepositories(unittest.TestCase):
         self.assertTrue(all("user:octo is:public" in path for path in searches), searches)
         self.assertEqual(len(self.credited_changes()), 2)
 
-    def test_a_repository_that_turns_private_leaves_the_journal(self):
+    def test_a_repository_that_turns_private_leaves_the_log(self):
         for token_reads_private in (False, True):
             with self.subTest(token_reads_private=token_reads_private):
                 self.github.set_public("octo/compass", True)
@@ -197,7 +197,7 @@ class OwnerRepositories(unittest.TestCase):
         self.assertIn(b"The lid did not close", self.outputs()[1])
         self.cli("check")
 
-    def test_too_many_closed_bugs_stop_the_sync_and_keep_the_journal(self):
+    def test_too_many_closed_bugs_stop_the_sync_and_keep_the_log(self):
         self.cli("sync")
         before = self.outputs()
         for number in range(100, 1100):

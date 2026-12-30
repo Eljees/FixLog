@@ -1,4 +1,4 @@
-"""The dated, read-only view uses the same contribution rules as the journal."""
+"""The dated, read-only view uses the same contribution rules as the README."""
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
