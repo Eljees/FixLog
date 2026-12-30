@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import tempfile
+import unicodedata
 import unittest
 from unittest.mock import patch
 
@@ -115,6 +116,14 @@ class IssueTitles(unittest.TestCase):
         self.assertIn("\n### My own words\n", self.readme())
         self.assertNotIn("south", self.readme())
 
+    def test_with_a_title_typed_by_hand_the_one_on_github_stays_out_of_the_records(self):
+        entry = {"issue": ISSUE, "title": "My own words", "implementations": []}
+        self.sync("The needle points south", issue_titles=True, entries=[entry])
+        before = self.outputs()
+        self.assertNotIn(b"south", before[0])
+        self.sync("The needle points north", issue_titles=True, entries=[entry])
+        self.assertEqual(self.outputs(), before)
+
     def test_linking_a_test_leaves_the_title_to_github(self):
         self.sync("The needle points south", issue_titles=True)
         self.cli("add", ISSUE, "--test", "tests/test_needle.py")
@@ -137,7 +146,7 @@ class IssueTitles(unittest.TestCase):
         self.assertIn(f"\n### [{shown}]({ISSUE_URL})\n", self.readme())
 
     def test_a_title_that_one_plain_line_cannot_hold_stays_neutral(self):
-        for title in ("left\u202eright", "two\nlines", " padded ", "x" * 241):
+        for title in ("left\u202eright", "two\nlines", " padded ", "x" * 241, "private \ue000"):
             with self.subTest(title=title):
                 self.sync(title, issue_titles=True)
                 self.assert_neutral_title()
@@ -146,6 +155,34 @@ class IssueTitles(unittest.TestCase):
         self.sync("x" * 240, issue_titles=True)
         self.assertIn("x" * 240, self.readme())
         self.assertNotIn("placeholder", self.cli("review"))
+
+    def test_a_title_edited_into_one_that_cannot_be_used_leaves_the_log(self):
+        self.sync("The needle points south", issue_titles=True)
+        self.sync("x" * 241, issue_titles=True)
+        self.assert_neutral_title()
+        self.assertNotIn("title", self.records()["auto"][ISSUE])
+
+    def test_a_character_newer_than_this_python_is_as_good_as_any_other(self):
+        newer = "\u0378"
+        self.assertEqual(unicodedata.category(newer), "Cn", "Python knows this character by now")
+        self.sync(f"The needle {newer}", issue_titles=True)
+        self.assertIn(f"| [The needle {newer}]({ISSUE_URL}) |", self.readme())
+        self.cli("check")
+
+    def test_a_second_sync_with_nothing_new_changes_nothing(self):
+        for layout in ("table", "list"):
+            with self.subTest(layout=layout):
+                with patch("fixlog.cli.utc_today", return_value="2026-01-20"):
+                    self.sync("The needle points south", issue_titles=True, layout=layout)
+                before = self.outputs()
+                with patch("fixlog.cli.utc_today", return_value="2026-01-21"):
+                    self.sync(issue_titles=True, layout=layout)
+                self.assertEqual(self.outputs(), before)
+
+    def test_every_sign_of_markdown_in_a_title_is_shown_and_does_nothing(self):
+        self.sync('~~old~~ *a* _b_ #1 "it\'s" <i> &', issue_titles=True)
+        shown = r"\~\~old\~\~ \*a\* \_b\_ \#1 &quot;it&#x27;s&quot; &lt;i&gt; &amp;"
+        self.assertIn(f"| [{shown}]({ISSUE_URL}) |", self.readme())
 
     def test_a_malformed_title_stops_the_sync_and_keeps_the_log(self):
         self.sync("The needle points south", issue_titles=True)

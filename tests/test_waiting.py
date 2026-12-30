@@ -107,6 +107,22 @@ class Waiting(unittest.TestCase):
         )
         self.assertEqual((result, waits), ({"number": 4}, [2, 60, 6]))
 
+    def test_every_request_has_waits_of_its_own(self):
+        used_up = [recorded_failure("search limit used up") for _ in range(3)]
+        api = GitHub()
+        with (
+            patch.object(
+                api._client,
+                "open",
+                side_effect=[used_up[0], answer(), used_up[1], failure(502), answer()],
+            ),
+            patch("fixlog.github.time.sleep") as sleep,
+            redirect_stderr(io.StringIO()),
+        ):
+            api.get(SEARCH_PATH)
+            api.get(SEARCH_PATH)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [60, 60, 2])
+
     def test_any_other_failure_stops_at_once(self):
         for problem in (
             *map(failure, (301, 400, 401, 403, 404, 410, 422, 429, 500, 501)),
