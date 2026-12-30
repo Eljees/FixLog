@@ -1,6 +1,6 @@
 # FixLog
 
-A README of the bugs you've fixed across public GitHub repos, with links to each problem, fix and test. GitHub Actions writes it and updates it once a day.
+FixLog turns your bug fixes across public GitHub repositories into a single README. GitHub Actions updates it daily, linking each issue to your commit or pull request and any regression test you add.
 
 Three rows from [a real log](https://github.com/jguida941/bug-fix-history):
 
@@ -10,45 +10,56 @@ Three rows from [a real log](https://github.com/jguida941/bug-fix-history):
 | 2026‑12‑16 | dijkstra-dashboard | [A\* could select a more expensive route at small coordinate scales](https://github.com/jguida941/dijkstra-dashboard/issues/6) | [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) | [test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44) |
 | 2026‑11‑30 | hypothesisworks/hypothesis | [Shared strategies treated valid falsy keys as missing](https://github.com/hypothesisworks/hypothesis/issues/4992) | [PR #4993](https://github.com/hypothesisworks/hypothesis/pull/4993) | [test](https://github.com/hypothesisworks/hypothesis/blob/66353c9091b4ccbbcc3c5a187b8cc2ed2a2f70ce/hypothesis/tests/nocover/test_sharing.py#L30-L38) |
 
-FixLog adds a bug by itself when GitHub's public records show which change closed it and that the change is yours. It looks in the repositories you choose, your own or other people's. You can also add a bug by hand, give it a title and link its test. FixLog checks the records on GitHub, not that the bug is gone. [What gets added automatically?](GUIDE.md#what-gets-added-automatically) has the exact rules.
+By default, FixLog looks in all your public repositories. You can also choose others you contribute to. FixLog looks for closed issues labeled `bug` and [adds an entry automatically](GUIDE.md#what-gets-added-automatically) when GitHub’s records show which change closed the issue and that you authored it.
+
+You can also add entries by hand, edit titles, hide entries and link regression tests. FixLog checks GitHub’s records. It can’t confirm that the bug is gone.
 
 ## Start your own log
 
-You need one file in a new repository. FixLog writes the README and the records.
+**1. Create an empty repository**
 
-1. **[Create a new public repository](https://github.com/new).** Leave it empty: do not add a README, license or `.gitignore` on GitHub, because FixLog does not replace a README it didn't write. Do not fork someone else's log, because it holds their records.
+[Create a public repository](https://github.com/new) without a README, license or `.gitignore`. FixLog won’t overwrite an existing README it didn’t create. Forking someone else’s log would copy their records.
 
-2. **Add `.github/workflows/fixlog.yml`.** On GitHub, choose **creating a new file** and paste this. It works as it is.
+**2. Add the workflow**
 
-   ```yaml
-   name: FixLog
-   on:
-     workflow_dispatch:
-     push:
-       paths: [fixlog.json, .github/workflows/fixlog.yml]
-     schedule:
-       - cron: '37 8 * * *'
-   permissions:
-     contents: write
-   jobs:
-     fixlog:
-       uses: jguida941/FixLog/.github/workflows/fixlog.yml@1bc0845ca04b530cf5d592fb65552930152f9b1c
-       with:
-         bug_labels: bug
-         # repositories: your-login/*, another-owner/project
-         # since: 2026-01-31
-         # user: your-login
-   ```
+Select **creating a new file** and name it `.github/workflows/fixlog.yml`. Paste the workflow below. If your projects use a different issue label, replace `bug` with that label before committing.
 
-Saving the file starts the first run. When **Actions → FixLog** shows a green check, your README is there. If a run fails, open it to see why. After that it runs once a day, and each time you change a setting. If no run starts, open **Actions → FixLog** and choose **Run workflow**.
+```yaml
+name: FixLog
 
-FixLog looks for closed issues with the label `bug`. If your repositories use another label, type that one after `bug_labels:`.
+on:
+  workflow_dispatch:
+  push:
+    paths: [fixlog.json, .github/workflows/fixlog.yml]
+  schedule:
+    - cron: '0 20 * * *'
+      timezone: "America/New_York" # 8 PM in New York; type your own time zone
+
+permissions:
+  contents: write
+
+jobs:
+  fixlog:
+    uses: jguida941/FixLog/.github/workflows/fixlog.yml@bb4f5e3632eb0213910d922a8e0f17863b958127
+    with:
+      bug_labels: bug
+```
+
+**3. Check the first run**
+
+Commit the file, then open **Actions → FixLog**. When the run succeeds, return to the repository’s main page to see your README.
+
+- **No run listed?** Select **Run workflow**.
+- **Run failed?** Open the failed run to see which step needs attention.
+
+The workflow runs daily and whenever you change `fixlog.json` or the workflow file.
 
 ## More in the guide
 
-- [Change a setting](GUIDE.md#change-a-setting): which repositories, which labels and since when.
-- [Add, title or hide an entry](GUIDE.md#curate-one-entry), or [link a test](GUIDE.md#link-a-specific-implementation-or-regression-source).
-- [Use the command line](GUIDE.md#use-it-from-the-command-line) on your own computer.
-- [Add your own steps](GUIDE.md#add-your-own-steps) before or after FixLog in the workflow.
+- [Choose repositories, labels, months, a table or a list, a GitHub user and a start date](GUIDE.md#change-a-setting)
+- [Add, rename or hide an entry](GUIDE.md#curate-one-entry)
+- [Link a specific implementation or regression test](GUIDE.md#link-a-specific-implementation-or-regression-source)
+- [Run FixLog from the command line](GUIDE.md#use-it-from-the-command-line)
+- [Add workflow steps before or after FixLog](GUIDE.md#add-your-own-steps)
 
 FixLog is written in Python and needs nothing but its standard library. [MIT license](LICENSE).

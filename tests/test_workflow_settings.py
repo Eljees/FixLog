@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from fixlog.workflow_settings import SETTING_PARSERS
 from tests import test_cli as fixture
 from tests.fake_github import FakeGitHub
 
@@ -114,8 +115,63 @@ class WorkflowSettings(unittest.TestCase):
                 self.assertEqual(self.counted(), expected)
                 (self.root / "data/records.json").unlink()
 
+    def test_the_months_of_the_workflow_are_a_whole_number(self):
+        self.on_github("sync")
+        before = self.outputs()
+        for text in ("twelve", "0", "-3", "1.5", "12 months", "true", "1201", "9" * 5000):
+            with self.subTest(text=text[:20]):
+                self.assertIn('The "months" must be', self.on_github("sync", rc=2, months=text))
+                self.assertEqual(self.outputs(), before)
+        self.on_github("sync", months=" 1 ")
+        self.assertEqual(self.records()["workflow"]["values"], {"months": 1})
+        self.assertIn(b"has **0 recorded fixes** since ", self.outputs()[1])
+        self.assertEqual(self.counted(), ["octo/compass#4", "octo/lamp#4"])
+
+    def test_the_issue_titles_of_the_workflow_are_true_or_false(self):
+        self.on_github("sync")
+        before = self.outputs()
+        for text in ("yes", "1", "on", "true false", "truee"):
+            with self.subTest(text=text):
+                self.assertIn(
+                    'The "issue_titles" must be true or false.',
+                    self.on_github("sync", rc=2, issue_titles=text),
+                )
+                self.assertEqual(self.outputs(), before)
+        for text, value in (("true", True), (" True ", True), ("false", False), ("FALSE", False)):
+            with self.subTest(text=text):
+                self.on_github("sync", issue_titles=text)
+                self.assertEqual(self.records()["workflow"]["values"], {"issue_titles": value})
+                self.assertEqual(
+                    b"| [DO-NOT-EXPORT: title of issue 4](" in self.outputs()[1], value
+                )
+
+    def test_the_layout_of_the_workflow_is_a_table_or_a_list(self):
+        self.on_github("sync")
+        table = self.outputs()
+        for text in ("grid", "true", "table, list", "lists"):
+            with self.subTest(text=text):
+                self.assertIn(
+                    'The "layout" must be "table" or "list".',
+                    self.on_github("sync", rc=2, layout=text),
+                )
+                self.assertEqual(self.outputs(), table)
+        for text, value in (("list", "list"), (" List ", "list"), ("table", "table")):
+            with self.subTest(text=text):
+                self.on_github("sync", layout=text)
+                self.assertEqual(self.records()["workflow"]["values"], {"layout": value})
+                self.assertEqual(
+                    b"**compass** \xc2\xb7 Jan 10, 2026<br>" in self.outputs()[1], value == "list"
+                )
+                self.assertEqual(b"| Date | Project |" in self.outputs()[1], value == "table")
+
     def test_a_computer_uses_the_values_that_github_handed_over(self):
-        for values in ({}, {"repositories": "octo/lamp"}):
+        for values in (
+            {},
+            {"repositories": "octo/lamp"},
+            {"months": "1"},
+            {"issue_titles": "true"},
+            {"layout": "list"},
+        ):
             with self.subTest(values=values):
                 self.on_github("sync", **values)
                 from_github = self.outputs()
@@ -144,9 +200,33 @@ class WorkflowSettings(unittest.TestCase):
     def test_another_time_version_or_line_ending_is_not_another_setting(self):
         self.on_github("sync", repositories="octo/lamp")
         text = workflow_text({"repositories": "octo/lamp"}, cron="5 9 * * *", version="v1")
-        for content in (text.encode(), text.replace("\n", "\r\n").encode()):
-            self.workflow.write_bytes(content)
-            self.cli("check")
+        time_zone = '\n      timezone: "Asia/Tokyo" # your own time zone\njobs:'
+        for changed_text in (
+            text,
+            text.replace("\n", "\r\n"),
+            text.replace("\njobs:", time_zone),
+        ):
+            with self.subTest(changed_text=changed_text):
+                self.workflow.write_bytes(changed_text.encode())
+                self.cli("check")
+
+    def test_another_value_of_any_setting_is_another_setting(self):
+        settings = {
+            "user": "octo",
+            "repositories": "octo/*",
+            "since": "2025-12-01",
+            "bug_labels": "bug",
+            "months": "12",
+            "issue_titles": "true",
+            "layout": "table",
+        }
+        self.assertEqual(set(settings), set(SETTING_PARSERS))
+        self.on_github("sync", **settings)
+        self.cli("check")
+        for name, value in settings.items():
+            with self.subTest(setting=name):
+                self.workflow.write_text(workflow_text(settings | {name: f"{value}0"}))
+                self.assertIn(f"{WORKFLOW_PATH} has changed", self.cli("check", rc=2))
 
     def test_a_setting_in_both_files_has_to_agree(self):
         self.write_fixlog_json(repositories=["octo/lamp"])

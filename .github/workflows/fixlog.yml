@@ -15,6 +15,15 @@ on:
       bug_labels:
         description: "Issue labels that mark a bug. Separate several with commas. Default: bug."
         type: string
+      months:
+        description: "How many calendar months the README lists, such as 12. The current one counts. Default: all."
+        type: string
+      issue_titles:
+        description: "true shows an issue's own title from GitHub if you typed none. Default: false."
+        type: string
+      layout:
+        description: "How the README shows the fixes: table, or list for three short lines each. Default: table."
+        type: string
 
 permissions:
   contents: write
