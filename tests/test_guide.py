@@ -4,7 +4,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from fixlog.model import configuration
+from fixlog.model import validated_config
 from fixlog.workflow_settings import SETTING_PARSERS
 
 GUIDE = (Path(__file__).resolve().parents[1] / "GUIDE.md").read_text(encoding="utf-8")
@@ -28,8 +28,8 @@ class Guide(unittest.TestCase):
     def test_the_workflow_shows_every_setting_with_a_value_that_works(self):
         shown_values = dict(re.findall(r"(?m)^      (?:# )?(\w+): (.+)$", self.whole_workflow))
         self.assertEqual(set(shown_values), set(SETTING_PARSERS))
-        configuration({"version": 1, "entries": [], "exclude": [],
-                       **{name: SETTING_PARSERS[name](text) for name, text in shown_values.items()}})
+        validated_config({"version": 1, "entries": [], "exclude": [],
+                          **{name: SETTING_PARSERS[name](text) for name, text in shown_values.items()}})
 
     def test_the_table_explains_every_setting(self):
         self.assertEqual(set(re.findall(r"(?m)^\| `(\w+)` \|", GUIDE)), set(SETTING_PARSERS))

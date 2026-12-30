@@ -10,7 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from fixlog.closing import hinted_issues
+from fixlog.closing import issues_after_closing_words
 from fixlog.github import GitHub
 from fixlog.model import Problem
 from tests import test_cli as fixture
@@ -189,6 +189,14 @@ class Closure(unittest.TestCase):
         self.api.issues[4].update(state="open", closed_at=None)
         self.assertEqual(self.cli("sync", "--changes-only").splitlines(), ["No longer counted: "+u])
         self.assertNotIn("No longer counted:", self.cli("sync"))
+        self.api.issues[4].update(state="closed", closed_at=DATE)
+        self.assertIn("Added: "+u, self.cli("sync"))
+        self.cli("exclude", REPO+"!9")
+        self.cli("build")
+        self.assertNotIn(b"/pull/9", self.outputs()[1])
+        self.cli("exclude", REPO+"!9", "--undo")
+        self.api.issues[4].update(state="open", closed_at=None)
+        self.cli("sync")
         # A manually attributed fix remains credited even when its issue is open.
         self.cli("add", REPO+"#4", "--title", "My checked title", "--full", REPO+"!9")
         self.assertIn("Added: "+u, self.cli("sync"))
@@ -217,6 +225,22 @@ class Closure(unittest.TestCase):
             self.cli("sync")
         self.assertIn(REPO+"#9", json.loads(self.outputs()[0])["candidates"])
 
+    def test_the_first_default_tip_of_a_project_is_saved_by_itself(self):
+        self.api.issues[4].update(state="open", state_reason=None, closed_at=None)
+        with patch("fixlog.cli.utc_today", return_value="2026-02-02"):
+            self.cli("sync", "--changes-only")
+        first = json.loads(self.outputs()[0])
+        self.assertNotIn("default_tip", first["repos"][REPO])
+        # Someone else's commit closes the issue, so FixLog looks at the change that names it, and credits nothing.
+        self.api.issues[4].update(state="closed", state_reason="completed", closed_at=DATE)
+        self.api.events = [self.api.event(sha="c"*40)]
+        with patch("fixlog.cli.utc_today", return_value="2026-02-03"):
+            self.cli("sync", "--changes-only")
+        second = json.loads(self.outputs()[0])
+        self.assertEqual(second["repos"][REPO].pop("default_tip"), self.api.tip)
+        self.assertEqual((first.pop("checked"), second.pop("checked")), ("2026-02-02", "2026-02-03"))
+        self.assertEqual(first, second)
+
     def test_recorded_fixes_do_not_use_up_the_limit_on_new_links(self):
         with patch("fixlog.closing.MAX_NEW_LINKS_PER_SYNC", 0):
             self.assertIn("narrow 'since'", self.cli("sync", rc=2))
@@ -239,6 +263,29 @@ class Closure(unittest.TestCase):
         self.assertIn("earlier membership was not saved", result)
         self.assertNotIn("Added:", result)
         self.assertNotIn("starting list", self.cli("sync"))
+
+    def test_an_old_snapshot_without_account_ids_does_not_pass_on_its_candidates(self):
+        self.cli("sync")
+        records_path = self.root/"data"/"records.json"
+        records = json.loads(records_path.read_bytes())
+        del records["user_id"]
+        for facts in records["items"].values():
+            del facts["author_id"]
+        records["candidates"].append(REPO+"#77")
+        records_path.write_text(json.dumps(records))
+        self.cli("sync")
+        self.assertNotIn(REPO+"#77", self.cli("review", "--all"))
+
+    def test_a_restoring_sync_keeps_a_fix_that_a_new_search_no_longer_finds(self):
+        # Its text no longer names the issue, so only the saved credit leads the sync back to it.
+        self.cli("sync")
+        self.api.pulls[9]["body"] = "The closing words are gone."
+        records_path = self.root/"data"/"records.json"
+        records = json.loads(records_path.read_bytes())
+        del records["repos"][REPO]["default_tip"]
+        records_path.write_text(json.dumps(records))
+        self.cli("sync")
+        self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"!9")
 
     def test_null_close_event_creates_copyable_neutral_suggestion(self):
         self.api.events = [self.api.event(sha=None)]
@@ -264,6 +311,16 @@ class Closure(unittest.TestCase):
         self.cli("sync")
         self.assertNotIn(b"**Merged**", self.outputs()[1])
         self.assertNotIn("Suggested public links", self.cli("review"))
+
+    def test_the_order_of_search_results_changes_no_file(self):
+        self.api.events = [self.api.event(sha=None)]
+        self.api.pulls[10] = dict(pr(10), body=self.api.pulls[9]["body"])
+        self.cli("sync")
+        before = self.outputs()
+        self.assertEqual(len(json.loads(before[0])["suggestions"]), 2)
+        self.api.pulls = dict(reversed(self.api.pulls.items()))
+        self.cli("sync")
+        self.assertEqual(self.outputs(), before)
 
     def test_review_puts_suggestions_first_and_requires_all_for_bare_ids(self):
         self.api.events = [self.api.event(sha=None)]
@@ -347,6 +404,7 @@ class Closure(unittest.TestCase):
             ({}, [self.api.event(sha="a"*39+"b")]),
             ({}, [dict(self.api.event(), commit_url="https://api.github.com/repos/wrong/repo/commits/"+SHA)]),
             ({}, [self.api.event(), self.api.event(89, sha=None, kind="reopened")]),
+            ({}, [self.api.event(87, sha=None, kind="reopened"), self.api.event()]),
             ({"closed_at": "2026-01-01T18:00:00Z"},
              [self.api.event(), self.api.event(89, None, "2026-01-01T18:00:00Z")]),
         )
@@ -409,19 +467,19 @@ class Closure(unittest.TestCase):
     def test_existing_event_survives_body_edits_but_not_a_reopen(self):
         self.cli("sync")
         previous = self.outputs()
-        self.api.pulls[9]["body"] = "Edited the wording without changing the issue history."
-        self.api.calls.clear()
-        self.cli("sync")
-        self.assertEqual(previous, self.outputs())
-        self.assertTrue(any("/issues/4/timeline?" in path for path in self.api.calls))
+        for body in ("Edited the wording without changing the issue history.", "Refs #4"):
+            self.api.pulls[9]["body"] = body
+            self.api.calls.clear()
+            self.cli("sync")
+            self.assertEqual(previous, self.outputs())
+            self.assertTrue(any("/issues/4/timeline?" in path for path in self.api.calls))
         self.api.issues[4].update(state="open", state_reason="reopened", closed_at=None)
         self.api.events.append(self.api.event(89, None, "2026-01-01T18:00:00Z", "reopened"))
         self.cli("sync")
         self.assertNotIn("auto", json.loads(self.outputs()[0]))
         self.assertNotIn(b"**Merged**", self.outputs()[1])
 
-    def fail_issue_read(self, code):
-        path = f"/repos/{REPO}/issues/4"
+    def fail_read(self, path, code):
         api = self.api.get
         transport = GitHub()
         failure = HTTPError("https://api.github.com" + path, code, "service response", {}, None)
@@ -437,28 +495,30 @@ class Closure(unittest.TestCase):
 
     def test_unavailable_hint_is_not_an_authoritative_read_failure(self):
         for code in (301, 404, 410):
-            with self.subTest(code=code), self.fail_issue_read(code):
+            with self.subTest(code=code), self.fail_read(f"/repos/{REPO}/issues/4", code):
                 self.cli("sync")
                 self.cli("check")
                 self.assertNotIn("auto", json.loads(self.outputs()[0]))
                 self.assertNotIn("Suggested public links", self.cli("review"))
         before = self.outputs()
-        with self.fail_issue_read(403):
+        with self.fail_read(f"/repos/{REPO}/issues/4", 403):
             self.assertIn(f"HTTP 403 for {REPO}/issues/4", self.cli("sync", rc=2))
         self.assertEqual(before, self.outputs())
 
-    def test_unavailable_known_issue_or_forbidden_read_preserves_the_snapshot(self):
+    def test_unavailable_known_issue_or_change_or_forbidden_read_preserves_the_snapshot(self):
         for curated in (False, True):
             self.config["entries"] = [self.entry] if curated else []
             self.save()
             self.cli("sync")
             before = self.outputs()
-            for code in (301, 404, 410, 403):
-                with self.subTest(code=code, curated=curated), self.fail_issue_read(code):
-                    error = self.cli("sync", rc=2)
-                    self.assertIn(f"HTTP {code}", error)
-                    self.assertIn(f"{REPO}/issues/4", error)
-                    self.assertEqual(before, self.outputs())
+            for artifact in ("issues/4", "pulls/9"):
+                for code in (301, 404, 410, 403):
+                    with (self.subTest(artifact=artifact, code=code, curated=curated),
+                          self.fail_read(f"/repos/{REPO}/{artifact}", code)):
+                        error = self.cli("sync", rc=2)
+                        self.assertIn(f"HTTP {code}", error)
+                        self.assertIn(f"{REPO}/{artifact}", error)
+                        self.assertEqual(before, self.outputs())
 
     def test_inline_hint_does_not_grant_credit_without_an_exact_close(self):
         self.api.pulls[9]["body"] = "Fix overflow (fixes #4)"
@@ -471,6 +531,14 @@ class Closure(unittest.TestCase):
         self.cli("sync")
         self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["event_id"], 88)
 
+    def test_a_pull_request_that_also_lists_the_issue_as_a_reference_is_credited(self):
+        for body in ("Refs #4.\n\nFixes #4.", "Fixes #4.\n\nRefs #4."):
+            with self.subTest(body=body):
+                self.api.pulls[9]["body"] = body
+                (self.root/"data"/"records.json").unlink(missing_ok=True)
+                self.cli("sync")
+                self.assertEqual(json.loads(self.outputs()[0])["auto"][REPO+"#4"]["ref"], REPO+"!9")
+
     def test_hint_parser_matches_inline_and_multiple_targets_but_not_partial_or_other_repos(self):
         for text, numbers in (
             ("Fix overflow (fixes #4)", [4]),
@@ -481,6 +549,9 @@ class Closure(unittest.TestCase):
             ("Partially fixes #4.\nRefs #5.\nFixes outsider/project#6", []),
             ("The first pass partly closes #4, but resolves #5.", [5]),
             ("Fixes #4abc or Fixes #5/another-path.", []),
+            ("Fixes http\u017f://github.com/"+REPO+"/issues/4", []),  # A letter that ignores case like an s.
         ):
             with self.subTest(text=text):
-                self.assertEqual(hinted_issues(REPO, text), {f"{REPO}#{n}" for n in numbers})
+                self.assertEqual(issues_after_closing_words(REPO, text), {f"{REPO}#{n}" for n in numbers})
+        self.assertEqual(issues_after_closing_words("octo/issues", "Fixes https://github.com/Octo/Issues/issues/3"),
+                         {"octo/issues#3"})

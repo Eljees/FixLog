@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from fixlog.cli import main
-from tests.test_cli import API, BASE, REPO, pr
+from tests.test_cli import API, BASE, REPO, SHA, pr
 
 
 class Journal(unittest.TestCase):
@@ -68,6 +68,11 @@ class Journal(unittest.TestCase):
         self.assertIn("&lt;b&gt;tag&lt;/b&gt;", rendered)
         self.assertEqual(unescape(rendered).replace(r"\*", "*"), prose)
 
+    def test_a_backslash_in_a_title_cannot_end_its_table_cell(self):
+        self.cmd("add", REPO+"#4", "--title", r"Pipe C:\|x", "--full", REPO+"!9")
+        self.cmd("sync")
+        self.assertIn(r"[Pipe C:\\\|x](", self.readme.read_text())
+
     def test_conflicting_and_out_of_scope_edits_leave_all_bytes(self):
         self.cmd("add", REPO+"#4", "--title", "Keep this", "--full", REPO+"!9")
         self.cmd("sync")
@@ -99,6 +104,56 @@ class Journal(unittest.TestCase):
         self.assertEqual({i["ref"]: i["relation"] for i in entry["implementations"]},
                          {REPO+"!9": "full", REPO+"!10": "reference"})
         self.assertIn(b"**Merged**", self.readme.read_bytes())
+
+    def test_adding_a_link_again_keeps_its_recorded_revert(self):
+        self.cmd("add", REPO+"#4", "--title", "Reversed later", "--full", REPO+"!9")
+        config = json.loads(self.cfg.read_bytes())
+        config["entries"][0]["implementations"][0]["reverted_by"] = REPO+"!10"
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("add", REPO+"#4", "--full", REPO+"!9")
+        self.assertEqual(json.loads(self.cfg.read_bytes())["entries"], config["entries"])
+
+    def test_changing_a_relation_keeps_the_order_of_the_links(self):
+        self.cmd("add", REPO+"#4", "--title", "Ordered by hand")
+        config = json.loads(self.cfg.read_bytes())
+        by_hand = [{"ref": REPO+"!9", "relation": "full"}, {"ref": REPO+"!10", "relation": "reference"}]
+        config["entries"][0]["implementations"] = by_hand
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("add", REPO+"#4", "--partial", REPO+"!9")
+        self.assertEqual(json.loads(self.cfg.read_bytes())["entries"][0]["implementations"],
+                         [{**by_hand[0], "relation": "partial"}, by_hand[1]])
+
+    def test_linking_a_test_moves_only_the_same_changes_tests_out_of_the_earlier_format(self):
+        self.cmd("add", REPO+"#4", "--title", "Two changes", "--full", REPO+"!9", "--full", REPO+"@"+SHA)
+        config = json.loads(self.cfg.read_bytes())
+        of_the_pull_request, of_the_commit = (
+            {"implementation": change, "revision": SHA, "path": path, "lines": [7, 11]}
+            for change, path in ((REPO+"!9", "tests/pull.py"), (REPO+"@"+SHA, "tests/commit.py")))
+        config["entries"][0]["regression_tests"] = [of_the_pull_request, of_the_commit]
+        self.cfg.write_text(json.dumps(config))
+        self.cmd("sync")
+        for path in (b"tests/pull.py#L7-L11", b"tests/commit.py#L7-L11"):
+            self.assertIn(path, self.readme.read_bytes())
+        self.cmd("add", REPO+"#4", "--full", REPO+"!9", "--test", "tests/new.py")
+        entry = json.loads(self.cfg.read_bytes())["entries"][0]
+        self.assertEqual(entry["regression_tests"], [of_the_commit])
+        self.assertEqual(entry["tests"], ["tests/new.py", "tests/pull.py#L7-L11"])
+        self.assertEqual(entry["test_source"], {"change": REPO+"!9", "revision": SHA})
+        self.cmd("build")
+        for path in (b"tests/new.py", b"tests/pull.py#L7-L11", b"tests/commit.py#L7-L11"):
+            self.assertIn(path, self.readme.read_bytes())
+
+    def test_an_entry_added_after_the_last_sync_does_not_stop_the_review(self):
+        self.cmd("sync")
+        self.cmd("add", REPO+"#6", "--title", "Not read from GitHub yet", "--full", REPO+"!9")
+        self.assertIn(REPO+"#5", self.cmd("review", "--all"))
+
+    def test_excluding_twice_does_not_reformat_the_settings(self):
+        self.cmd("exclude", REPO+"#4")
+        by_hand = json.dumps(json.loads(self.cfg.read_bytes()), indent=7).encode()
+        self.cfg.write_bytes(by_hand)
+        self.cmd("exclude", REPO+"#4")
+        self.assertEqual(self.cfg.read_bytes(), by_hand)
 
     def test_exclusion_only_hides_named_subject_and_is_reversible(self):
         self.cmd("add", REPO+"#4", "--title", "First issue", "--description", "Retained.", "--full", REPO+"!9")
@@ -144,7 +199,7 @@ class Journal(unittest.TestCase):
                 comparisons = [f.split(":>=") for f in q.split() if ":>=" in f]
                 rows = [
                     {**row, "pull_request": {}} for row in self.api.pulls.values()
-                    if all(row[key+"_at"][:10] >= day for key, day in comparisons)
+                    if all(row[key+"_at"][:10] >= earliest_day for key, earliest_day in comparisons)
                 ]
                 return {"items": deepcopy(rows), "total_count": len(rows), "incomplete_results": False}, False
             return get(path, **kwargs)

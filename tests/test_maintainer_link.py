@@ -77,6 +77,25 @@ class MaintainerLinks(unittest.TestCase):
         self.assertIn(b"the profile owner's closing comment names this change", self.outputs()[1])
         self.assertIn(f"{BASE}/issues/4#issuecomment-{expected}".encode(), self.outputs()[1])
 
+    def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
+        # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
+        # GitHub's API description allows a label to be its name alone.
+        for label in ({"name": "devex"}, {"name": "\U0001F469\u200D\U0001F4BB devex"}, "devex"):
+            with self.subTest(label=label):
+                self.api.issues[4]["labels"] = [label]
+                self.assert_only_suggestion(self.observe())
+
+    def test_malformed_labels_stop_the_sync_and_keep_the_saved_credit(self):
+        self.assert_report(self.observe())
+        saved = self.outputs()
+        for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]},
+                             {"labels": [""]}, {"labels": [{"name": ""}]}):
+            with self.subTest(issue_fields=issue_fields):
+                self.api.issues[4].pop("labels", None)
+                self.api.issues[4].update(issue_fields)
+                self.cli("sync", rc=2)
+                self.assertEqual(self.outputs(), saved)
+
     def assert_only_suggestion(self, snapshot):
         self.assertNotIn(ISSUE, snapshot.get("auto", {}))
         self.assertIn({"issue": ISSUE, "ref": PR}, snapshot["suggestions"])
@@ -134,6 +153,7 @@ class MaintainerLinks(unittest.TestCase):
             (1, {"commit_url": "https://api.github.com/repos/stranger/project/commits/"+SHA}),
             (2, {"issue_url": API_REPO+"/issues/5"}),
             (2, {"html_url": BASE+"/issues/5#issuecomment-95"}),
+            (3, {"commit_id": "c"*40, "commit_url": API_REPO+"/commits/"+"c"*40}),
         )
         for index, fields in changes:
             with self.subTest(index=index, fields=fields):
@@ -163,6 +183,7 @@ class MaintainerLinks(unittest.TestCase):
             (original_pr, "> " + good.replace("\n\n", "\n> ").replace("\n\n", "\n> ")),
             (original_pr, good.replace("after [PR #9]", "after [PR #10]")),
             (original_pr, good.replace(MERGE, BASE+"/commit/"+"c"*40)),
+            (original_pr, good.replace(f"[{SHA[:7]}]", "[ccccccc]")),
         ):
             with self.subTest(receipt=receipt, pr_body=pr_body):
                 self.api.events[2]["body"], self.api.pulls[9]["body"] = receipt, pr_body
@@ -204,13 +225,15 @@ class MaintainerLinks(unittest.TestCase):
         self.assert_only_suggestion(snapshot)
         self.assertIn({"issue": ISSUE, "ref": REPO+"!10"}, snapshot["suggestions"])
 
-    def test_later_ordinary_comment_keeps_the_issue_in_review(self):
+    def test_an_ordinary_comment_at_or_after_the_statement_keeps_the_issue_in_review(self):
         self.assert_report(self.observe())
-        later = self.api.receipt(key=96)
-        later.update(created_at=CLOCK+"09Z", updated_at=CLOCK+"09Z",
-                     body="This closing note does not identify a single implementation.")
-        self.api.events.append(later)
-        self.assert_only_suggestion(self.observe())
+        note = self.api.receipt(key=96)
+        note["body"] = "This closing note does not identify a single implementation."
+        self.api.events.append(note)
+        for second in ("08Z", "09Z"):
+            with self.subTest(second=second):
+                note.update(created_at=CLOCK+second, updated_at=CLOCK+second)
+                self.assert_only_suggestion(self.observe())
 
     def test_cached_admission_rechecks_ancestry_even_without_rediscovery_and_interruptions_preserve_bytes(self):
         self.assert_report(self.observe())

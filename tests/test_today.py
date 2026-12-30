@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from fixlog.cli import main
-from fixlog.model import configuration, validate_state
+from fixlog.model import validated_config, need_snapshot_for
 from fixlog.render import render
 
 REPO, FORK = "octo/project", "octo/fork"
@@ -80,7 +80,7 @@ class Today(unittest.TestCase):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err), patch(
             "fixlog.cli.GitHub", side_effect=AssertionError("today must be offline")
-        ), patch("fixlog.cli.writer", side_effect=AssertionError("today must not take the writer lock")):
+        ), patch("fixlog.cli.writer_lock", side_effect=AssertionError("today must not take the writer lock")):
             self.assertEqual(main(["--root", str(self.root), "today", *args]), rc, err.getvalue())
         return out.getvalue() if rc == 0 else err.getvalue()
 
@@ -106,8 +106,9 @@ class Today(unittest.TestCase):
         self.assertEqual(before, self.files())
 
     def test_dashboard_counts_each_eligible_record_once_at_its_latest_date(self):
-        c = configuration(json.loads((self.root/"fixlog.json").read_bytes()))
-        state = validate_state(c, self.state)
+        c = validated_config(json.loads((self.root/"fixlog.json").read_bytes()))
+        state = self.state
+        need_snapshot_for(c, state)
         c["entries"][0]["title"] += " | literal"
         doc = render(c, state)
         self.assertNotIn("Monthly activity", doc)
@@ -118,6 +119,13 @@ class Today(unittest.TestCase):
         self.assertLess(three.index("| Date | Project |"), three.index("### Monthly activity"))
         for month in ("2026-01", "2026-02", "2026-03"):
             self.assertIn(f"| {month} | 1 |", three)
+        busy_month = json.loads(json.dumps(third))
+        for number in range(100, 113):
+            busy_month["items"][f"{REPO}!{number}"] = dict(third["items"][REPO+"!3"])
+            busy_month["items"][f"{REPO}#{number}"] = dict(third["items"][REPO+"#1"])
+            c["entries"].append({"issue": f"{REPO}#{number}", "title": "One of many", "implementations": [self.link(f"{REPO}!{number}")]})
+        self.assertRegex(render(c, busy_month), r"\| 2026-01 \| 1 \| `█+` \|")
+        del c["entries"][-13:]
         self.assertIn("3 recorded fixes** across 1 public project.", doc)
         self.assertIn(r"First qualifying defect \| literal", doc)
         self.assertEqual(doc.count("<details>"), 1)
@@ -138,7 +146,7 @@ class Today(unittest.TestCase):
         path = "tests/test_first.py"
         e.update(test_source={"change": REPO+"!1", "revision": self.state["items"][REPO+"!1"]["sha"]},
                  tests=[path])
-        text = render(configuration(config), self.state)
+        text = render(validated_config(config), self.state)
         table, notes = text.split("<details>", 1)
         self.assertNotIn(path, table)
         self.assertIn(path, notes)

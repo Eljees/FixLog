@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from .model import configuration, keys, login, need, normalize_github_login, normalize_repository_name
+from .model import is_login, need, need_fields, normalize_github_login, normalize_repository_name, validated_config
 
 SCHEDULE_OR_VERSION_LINE = re.compile(r"\s*(?:-\s+)?(?:cron|uses):")
 
@@ -49,10 +49,10 @@ def saved_workflow_record(root, records):
     workflow_record = (records or {}).get("workflow")
     if workflow_record is None:
         return None
-    keys(workflow_record, ("path", "fingerprint", "owner", "values"))
+    need_fields(workflow_record, ("path", "fingerprint", "owner", "values"))
     path, values = workflow_record["path"], workflow_record["values"]
     need(isinstance(path, str) and re.fullmatch(r"\.github/workflows/[^/\\]+\.ya?ml", path)
-         and login(workflow_record["owner"]) and isinstance(values, dict) and set(values) <= set(SETTING_PARSERS),
+         and is_login(workflow_record["owner"]) and isinstance(values, dict) and set(values) <= set(SETTING_PARSERS),
          "Invalid saved workflow settings.")
     if not (root/path).is_file():
         return None
@@ -83,4 +83,4 @@ def settings_in_force(root, fixlog_json, records):
     need(not missing, ("There is no fixlog.json here." if fixlog_json is None else f"fixlog.json has no {missing}.")
          + " If a workflow file holds the settings, let GitHub run it once and pull the result."
          + (" If not, create fixlog.json with fixlog init, or by hand as GUIDE.md shows." if fixlog_json is None else ""))
-    return configuration(config), workflow_record
+    return validated_config(config), workflow_record

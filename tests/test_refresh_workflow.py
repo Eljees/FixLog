@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 from fixlog.workflow_settings import SETTING_PARSERS
@@ -14,6 +15,37 @@ from fixlog.workflow_settings import SETTING_PARSERS
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/sync.yml"
 CALLABLE_WORKFLOW = ROOT / ".github/workflows/fixlog.yml"
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "the action's script needs Bash")
+class ActionScript(unittest.TestCase):
+    """Run the refresh step of action.yml with a stand-in for Python that records its token and ends as told."""
+
+    def run_refresh_step(self, sync_exit_code, **tokens):
+        action = (ROOT / "action.yml").read_text()
+        script = textwrap.dedent(action.split("      run: |\n", 1)[1].split("\n    - ", 1)[0])
+        with tempfile.TemporaryDirectory() as folder:
+            python3 = Path(folder) / "python3"
+            python3.write_text('#!/bin/bash\necho "$FIXLOG_GITHUB_TOKEN" >> "$TOKENS"\n'
+                               f'if [[ " $* " == *" sync "* ]]; then exit {sync_exit_code}; fi\n')
+            python3.chmod(0o755)
+            env = {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "TOKENS": f"{folder}/tokens",
+                   "GITHUB_ACTION_PATH": folder, "GITHUB_WORKSPACE": folder, "GITHUB_OUTPUT": f"{folder}/output"}
+            # GitHub runs a step with `shell: bash` this way.
+            result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                                    env={**env, **tokens}, capture_output=True, text=True)
+            return result.returncode, (Path(folder) / "tokens").read_text().split()
+
+    def test_a_refresh_that_stops_fails_the_step(self):
+        self.assertEqual(self.run_refresh_step(0, FIXLOG_WORKFLOW_TOKEN="workflow")[0], 0)
+        self.assertEqual(self.run_refresh_step(2, FIXLOG_WORKFLOW_TOKEN="workflow")[0], 2)
+
+    def test_the_workflow_token_is_used_when_the_callers_own_is_missing_or_empty(self):
+        for own_token, used in (({}, "workflow"), ({"FIXLOG_GITHUB_TOKEN": ""}, "workflow"),
+                                ({"FIXLOG_GITHUB_TOKEN": "own"}, "own")):
+            with self.subTest(own_token=own_token):
+                _, tokens = self.run_refresh_step(0, FIXLOG_WORKFLOW_TOKEN="workflow", **own_token)
+                self.assertEqual(set(tokens), {used})
 
 
 class LocalRefresh:
@@ -53,10 +85,10 @@ class LocalRefresh:
         return subprocess.run(["bash", str(ROOT / "publish.sh"), mode], cwd=self.job,
                               env={**self.env, **overrides}, capture_output=True, text=True)
 
-    def early(self, **overrides):
+    def check_checkout(self, **overrides):
         return self.step("check", **overrides)
 
-    def final(self, **overrides):
+    def commit_generated_files(self, **overrides):
         return self.step("commit", **overrides)
 
     def advance(self, *, push=True):
@@ -70,6 +102,10 @@ class LocalRefresh:
     def generate(self):
         (self.job / "data/records.json").write_text('{"changed": true}\n')
         (self.job / "README.md").write_text("Refreshed view\n")
+
+    def stage_unrelated_file(self):
+        (self.job / "unrelated.txt").write_text("Staged by an earlier step of the caller's workflow\n")
+        self.git("add", "unrelated.txt", cwd=self.job)
 
     def path_with_git_push(self, command):
         """Return a PATH on which `git push` runs this command first."""
@@ -133,50 +169,85 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.assertEqual(paths, ["fixlog.json", ".github/workflows/sync.yml", "fixlog/**", "action.yml", "publish.sh"])
 
     def test_current_noop_does_not_create_a_commit(self):
-        self.assert_ok(self.early())
-        result = self.final()
+        self.assert_ok(self.check_checkout())
+        result = self.commit_generated_files()
         self.assert_ok(result)
         self.assertIn("No generated changes to publish", result.stdout)
         self.assertEqual(self.remote_head(), self.original)
 
     def test_fresh_changed_refresh_only_commits_generated_files(self):
-        self.assert_ok(self.early())
+        self.assert_ok(self.check_checkout())
         self.generate()
         (self.job / "unrelated").write_text("Keep this local\n")
-        self.assert_ok(self.final())
+        self.assert_ok(self.commit_generated_files())
         self.assertNotEqual(self.remote_head(), self.original)
         self.assertEqual(self.git("rev-parse", "HEAD^", cwd=self.job), self.original)
         self.assertEqual(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD",
                                   cwd=self.job).splitlines(), ["README.md", "data/records.json"])
         self.assertFalse(self.git("ls-files", "--", "unrelated", cwd=self.job))
 
+    def assert_only_generated_files_published(self):
+        self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
+        self.assertEqual(self.git("diff", "--name-only", self.original, "HEAD", cwd=self.job).splitlines(),
+                         ["README.md", "data/records.json"])
+        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_without_a_refresh(self):
+        self.stage_unrelated_file()
+        self.assert_ok(self.check_checkout())
+        result = self.commit_generated_files()
+        self.assert_ok(result)
+        self.assertIn("No generated changes to publish", result.stdout)
+        self.assertEqual(self.remote_head(), self.original)
+        self.assertEqual(self.git("diff", "--cached", "--name-only", cwd=self.job), "unrelated.txt")
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_with_a_refresh(self):
+        self.stage_unrelated_file()
+        self.assert_ok(self.check_checkout())
+        self.generate()
+        self.assert_ok(self.commit_generated_files())
+        self.assert_only_generated_files_published()
+
+    def test_a_file_staged_by_an_earlier_step_is_not_published_with_the_first_refresh(self):
+        self.git("rm", "README.md", "data/records.json", cwd=self.writer)
+        self.git("commit", "-m", "A log before its first refresh", cwd=self.writer)
+        self.git("push", cwd=self.writer)
+        self.git("pull", cwd=self.job)
+        self.original = self.remote_head()
+        self.stage_unrelated_file()
+        self.assert_ok(self.check_checkout())
+        (self.job / "data").mkdir(exist_ok=True)
+        self.generate()
+        self.assert_ok(self.commit_generated_files())
+        self.assert_only_generated_files_published()
+
     def test_refresh_commit_keeps_the_successful_sync_summary(self):
-        self.assert_ok(self.early())
+        self.assert_ok(self.check_checkout())
         self.generate()
         lines = "Added: https://github.com/octo/one/issues/4\nNo longer counted: https://github.com/octo/two/issues/42"
-        self.assert_ok(self.final(FIXLOG_SUMMARY=lines))
+        self.assert_ok(self.commit_generated_files(FIXLOG_SUMMARY=lines))
         self.assertEqual(self.git("log", "-1", "--format=%b", cwd=self.job), lines)
 
     def test_stale_at_start(self):
         remote = self.advance()
-        self.assert_stale(self.early(), remote)
+        self.assert_stale(self.check_checkout(), remote)
 
     def test_changed_remote_after_generation_is_not_a_noop(self):
-        self.assert_ok(self.early())
+        self.assert_ok(self.check_checkout())
         remote = self.advance()
-        self.assert_stale(self.final(), remote)
+        self.assert_stale(self.commit_generated_files(), remote)
 
     def test_changed_remote_after_generation_is_not_published(self):
-        self.assert_ok(self.early())
+        self.assert_ok(self.check_checkout())
         self.generate()
         remote = self.advance()
-        self.assert_stale(self.final(), remote)
+        self.assert_stale(self.commit_generated_files(), remote)
         self.assertFalse(self.git("diff", "--cached", "--name-only", cwd=self.job))
 
     def test_wrong_case_or_tag_ref_is_not_the_default_branch(self):
         for ref in ("refs/heads/Main", "refs/tags/main"):
             with self.subTest(ref=ref):
-                result = self.early(GITHUB_REF=ref)
+                result = self.check_checkout(GITHUB_REF=ref)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("not the exact default branch", result.stderr)
                 self.assertNotIn("Stale refresh", result.stderr)
@@ -184,7 +255,7 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
     def test_origin_can_change_default_branch_without_changing_the_sha(self):
         self.git("--git-dir", str(self.origin), "update-ref", "refs/heads/new-default", self.original)
         self.git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/new-default")
-        result = self.early()
+        result = self.check_checkout()
         self.assert_stale(result, self.original)
         self.assertIn("refs/heads/new-default", result.stderr)
 
@@ -194,7 +265,7 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
             with self.subTest(mode=mode):
                 if mode == "unreachable":
                     self.git("remote", "set-url", "origin", str(self.root / "does-not-exist"), cwd=self.job)
-                for step in (self.early, self.final):
+                for step in (self.check_checkout, self.commit_generated_files):
                     result = step()
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("Could not verify origin's default head", result.stderr)
@@ -202,10 +273,10 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                     self.assertNotIn("No generated changes", result.stdout)
 
     def test_normal_competing_push_after_the_check_is_not_overwritten(self):
-        self.assert_ok(self.early())
+        self.assert_ok(self.check_checkout())
         self.generate()
         competing = self.advance(push=False)
-        result = self.final(PATH=self.path_with_git_push(f"{shlex.quote(shutil.which('git'))} -C "
+        result = self.commit_generated_files(PATH=self.path_with_git_push(f"{shlex.quote(shutil.which('git'))} -C "
                                                          f"{shlex.quote(str(self.writer))} push origin main"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("rejected", result.stderr)
@@ -219,16 +290,16 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
         self.git("--git-dir", str(self.origin), "symbolic-ref", "HEAD", "refs/heads/trunk")
         self.git("--git-dir", str(self.origin), "update-ref", "-d", "refs/heads/main")
         trunk = {"GITHUB_REF": "refs/heads/trunk", "FIXLOG_DEFAULT_BRANCH": "trunk"}
-        self.assert_ok(self.early(**trunk))
+        self.assert_ok(self.check_checkout(**trunk))
         self.generate()
-        self.assert_ok(self.final(**trunk))
+        self.assert_ok(self.commit_generated_files(**trunk))
         self.assertEqual(self.remote_head(), self.git("rev-parse", "HEAD", cwd=self.job))
         self.assertNotEqual(self.remote_head(), self.original)
 
     def test_a_missing_checkout_is_named(self):
         shutil.rmtree(self.job)
         self.job.mkdir()
-        result = self.early()
+        result = self.check_checkout()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Add actions/checkout before FixLog", result.stderr)
 
@@ -239,7 +310,7 @@ class WorkflowRefresh(LocalRefresh, unittest.TestCase):
                        "fatal: could not read Username for 'https://github.com': No such device or address"):
             with self.subTest(push_error=push_error):
                 self.generate()
-                result = self.final(PATH=self.path_with_git_push(f"echo {shlex.quote(push_error)} >&2; exit 128"))
+                result = self.commit_generated_files(PATH=self.path_with_git_push(f"echo {shlex.quote(push_error)} >&2; exit 128"))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(push_error, result.stderr)
                 self.assertIn("contents: write", result.stderr)

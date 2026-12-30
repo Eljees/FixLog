@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import unquote_plus
 
-from fixlog.model import Problem, configuration
+from fixlog.model import Problem, validated_config
 from tests import test_cli as fixture
 from tests.fake_github import FakeGitHub
 
@@ -55,6 +55,20 @@ class OwnerRepositories(unittest.TestCase):
         self.cli("sync")
         self.assertEqual((self.credited_changes(), self.outputs()[1]), (credited, readme))
 
+    def test_a_text_edited_between_two_searches_that_find_it_still_closes_the_issue(self):
+        self.track("octo/*", "octo/lamp")
+        pull_request, search_page = self.github.pulls["octo/lamp", 6], self.github.search_page
+
+        def search_page_then_edit_the_text(endpoint, query):
+            page = json.loads(json.dumps(search_page(endpoint, query)))
+            if "is:pr" in query["q"]:
+                pull_request["body"] = "Refs #5"
+            return page
+
+        with patch.object(self.github, "search_page", search_page_then_edit_the_text):
+            self.cli("sync")
+        self.assertEqual(self.credited_changes().get("octo/lamp#5"), "octo/lamp!6")
+
     def test_it_reads_and_saves_only_the_repositories_with_a_link_to_check(self):
         self.cli("sync")
         self.assertEqual(sorted(self.records()["repos"]), ["octo/compass", "octo/lamp"])
@@ -95,10 +109,48 @@ class OwnerRepositories(unittest.TestCase):
         self.assertEqual(list(self.credited_changes()), ["octo/compass#4"])
 
     def test_someone_elses_commit_is_not_credited(self):
+        for number, author in ((7, "friend"), (8, None)):
+            self.github.add_issue("octo/compass", number, by="octo")
+            sha = self.github.add_commit("octo/compass", author, f"Fixes #{number}", committer="octo")
+            with self.subTest(author=author):
+                self.cli("sync")
+                self.assertNotIn(f"octo/compass#{number}", self.credited_changes())
+                self.assertNotIn(sha, self.cli("review", "--all"))
+
+    def test_a_commit_without_an_author_email_does_not_stop_the_sync(self):
+        # GitHub answers with an empty object where it otherwise gives the account or null.
         self.github.add_issue("octo/compass", 7, by="octo")
-        self.github.add_commit("octo/compass", "friend", "Fixes #7")
+        sha = self.github.add_commit("octo/compass", None, "Fixes #7", committer="octo")
+        self.github.commits["octo/compass", sha]["author"] = {}
         self.cli("sync")
-        self.assertNotIn("octo/compass#7", self.credited_changes())
+        self.assertEqual(sorted(self.credited_changes()), ["octo/compass#4", "octo/lamp#5"])
+
+    def test_a_malformed_commit_author_stops_the_sync_and_keeps_the_saved_fix(self):
+        self.github.add_issue("octo/compass", 7, by="friend")
+        sha = self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.cli("sync")
+        before = self.outputs()
+        self.assertIn("octo/compass#7", self.credited_changes())
+        for author in (False, 0, "", [], {"login": "octo"}):
+            with self.subTest(author=author):
+                self.github.commits["octo/compass", sha]["author"] = author
+                self.assertIn("author identity", self.cli("sync", rc=2))
+                self.assertEqual(self.outputs(), before)
+
+    def test_a_failed_read_stops_the_sync_instead_of_dropping_a_fix(self):
+        self.cli("sync")
+        before = self.outputs()
+        self.github.add_issue("octo/compass", 7, by="friend")
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        real_get = self.github.get
+        for unreadable in ("/repos/octo/compass", "/repos/octo/compass/issues/7/timeline"):
+            def get(path):
+                if path.split("?")[0] == unreadable:
+                    raise Problem("GitHub returned HTTP 500.")
+                return real_get(path)
+            with self.subTest(unreadable=unreadable), patch.object(self.github, "get", get):
+                self.cli("sync", rc=2)
+                self.assertEqual(self.outputs(), before)
 
     def test_a_closing_commit_that_is_gone_does_not_stop_the_sync(self):
         self.github.add_issue("octo/compass", 7, by="octo")
@@ -118,6 +170,14 @@ class OwnerRepositories(unittest.TestCase):
         self.track("octo/*", bug_labels=[])
         self.cli("sync")
         self.assertEqual(self.credited_changes(), {})
+
+    def test_the_bug_label_shows_as_plain_text(self):
+        label = "[bug](https://example.com)"
+        self.github.add_issue("octo/compass", 7, by="octo", labels=(label,))
+        self.github.add_commit("octo/compass", "octo", "Fixes #7")
+        self.track("octo/*", bug_labels=[label])
+        self.cli("sync")
+        self.assertIn(rb"issue label: \[bug\](https://example.com).", self.outputs()[1])
 
     def test_a_counted_fix_stays_when_since_moves_past_it(self):
         self.track("octo/*", since="2026-01-05")
@@ -168,7 +228,7 @@ class OwnerRepositories(unittest.TestCase):
     def test_the_star_stands_only_for_all_repositories_of_one_owner(self):
         for source in ("*", "*/*", "octo/", "octo/*x", "octo/comp*", "Octo/*", "octo/**"):
             with self.subTest(source=source), self.assertRaises(Problem):
-                configuration({**self.config, "repositories": [source]})
+                validated_config({**self.config, "repositories": [source]})
 
     def test_init_accepts_it(self):
         folder = self.root/"new"

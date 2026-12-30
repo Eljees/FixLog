@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from fixlog.closing import MissingArtifact
-from fixlog.github import GitHub, profile_id, public_repo
+from fixlog.model import NotPublicOnGitHub
+from fixlog.github import GitHub, user_id_of, public_repository
 from fixlog.model import Problem
 from tests import test_closing as fixture
 from tests.test_cli import REPO
@@ -59,15 +59,20 @@ class Recorded(unittest.TestCase):
 
         with patch.object(api._client, "open", side_effect=answer_like_github):
             with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN="token"):
-                self.assertEqual((profile_id(api, "octo"), public_repo(api, REPO)["id"]), (7, 23))
+                self.assertEqual((user_id_of(api, "octo"), public_repository(api, REPO)["id"]), (7, 23))
             with patch.dict("os.environ", FIXLOG_GITHUB_TOKEN=""), self.assertRaises(Problem) as stopped:
-                public_repo(api, REPO)
+                public_repository(api, REPO)
         self.assertIn("request limit is used up", str(stopped.exception))
         self.assertIn("FIXLOG_GITHUB_TOKEN", str(stopped.exception))
+        # GitHub's documentation allows 429 for the same limit.
+        too_many = HTTPError("https://api.github.com/x", 429, "Too Many Requests", headers, None)
+        with patch.object(api._client, "open", side_effect=too_many), self.assertRaises(Problem) as stopped:
+            public_repository(api, REPO)
+        self.assertIn("request limit is used up", str(stopped.exception))
 
     def test_a_commit_that_is_gone_is_a_missing_artifact(self):
         api, gone = GitHub(), RECORDED["commit that is gone"]
-        for path, expected in ((f"/repos/{REPO}/commits/{'a' * 40}", MissingArtifact), ("/search/issues?q=x", Problem)):
+        for path, expected in ((f"/repos/{REPO}/commits/{'a' * 40}", NotPublicOnGitHub), ("/search/issues?q=x", Problem)):
             failure = HTTPError("https://api.github.com" + path, gone["status"], gone["message"], Message(), None)
             with self.subTest(path=path), patch.object(api._client, "open", side_effect=failure):
                 with self.assertRaises(Problem) as stopped:

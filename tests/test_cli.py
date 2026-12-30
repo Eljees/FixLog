@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from email.message import Message
 import io
 from http.client import IncompleteRead
 import json
@@ -9,12 +10,13 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from fixlog.cli import main
-from fixlog.closing import MissingArtifact
-from fixlog.github import GitHub, search
-from fixlog.model import Problem
+from fixlog.github import GitHub, collect, search
+from fixlog.model import NotPublicOnGitHub, Problem
+from fixlog.render import MARK
 
 REPO = "octo/project"
 BASE = "https://github.com/" + REPO
@@ -25,7 +27,8 @@ DATE = "2026-01-01T12:00:00Z"
 def issue(n, user="octo", state="closed"):
     return {"number": n, "user": {"login": user, "id": 7 if user == "octo" else 8}, "state": state, "html_url": f"{BASE}/issues/{n}",
             "created_at": DATE, "closed_at": DATE if state == "closed" else None,
-            "title": "Do not publish uncurated text", "body": "do-not-print-this-body", "assignees": [{"login": "octo"}]}
+            "title": "Do not publish uncurated text", "body": "do-not-print-this-body", "assignees": [{"login": "octo"}],
+            "labels": []}
 
 
 def pr(n=9, user="octo"):
@@ -46,6 +49,7 @@ class API:
         self.tip = "b" * 40
         self.repo_end = None
         self.uid = 7
+        self.commit_author = {"login": "octo", "id": 7}
 
     def get(self, path):
         self.calls.append(path)
@@ -70,20 +74,20 @@ class API:
             elif k == "#":
                 items = [r for r in self.issues.values() if r["user"]["login"] == "octo"]
             else:
-                items = [{"sha": SHA, "author": {"login": "octo", "id": 7}, "repository": {"full_name": REPO},
+                items = [{"sha": SHA, "author": self.commit_author, "repository": {"full_name": REPO},
                           "html_url": BASE + "/commit/" + SHA}]
             return {"total_count": len(items), "incomplete_results": False, "items": deepcopy(items)}, False
         if path.startswith(base + "/issues/"):
             number = int(path.rsplit("/", 1)[1])
             if number not in self.issues:
-                raise MissingArtifact(f"HTTP 404 for {REPO}/issues/{number}.")
+                raise NotPublicOnGitHub(f"HTTP 404 for {REPO}/issues/{number}.")
             return deepcopy(self.issues[number]), False
         if path.startswith(base + "/pulls/"):
             return deepcopy(self.pulls[int(path.rsplit("/", 1)[1])]), False
-        if path == base + "/commits/main":
+        if path in (base + "/commits/main", base + "/commits/trunk"):
             return {"sha": self.tip}, False
         if path == base + "/commits/" + SHA:
-            return {"author": {"login": "octo", "id": 7}, "html_url": BASE + "/commit/" + SHA, "sha": SHA,
+            return {"author": deepcopy(self.commit_author), "html_url": BASE + "/commit/" + SHA, "sha": SHA,
                     "commit": {"committer": {"date": DATE}, "author": {"name": "never-publish-this"}}}, False
         if path.startswith(base + "/compare/"):
             return deepcopy(self.compare), False
@@ -152,6 +156,9 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.assertIn(b"**On default branch**", self.outputs()[1])
         self.assertIn(b"Issue reopened", self.outputs()[1])
+        reopened = self.outputs()
+        self.cli("sync")
+        self.assertEqual(self.outputs(), reopened)
         self.api.compare.update(status="diverged", merge_base_commit={"sha": "d"*40})
         self.cli("sync")
         self.assertIn(b"outside the default branch", self.outputs()[1])
@@ -201,17 +208,22 @@ class Run(unittest.TestCase):
         self.assertNotIn("anything sensitive", self.cli("sync", rc=2))
         self.assertEqual(before, self.outputs())
         self.api.responses.clear()
+        self.api.calls.clear()  # repo_end answers from the second read of the repository on.
         self.api.repo_end = dict(self.api.repo, private=True, visibility="private")
         self.cli("sync", rc=2)
         self.assertEqual(before, self.outputs())
 
     def test_a_repository_that_github_does_not_call_public_is_refused_even_if_it_can_be_read(self):
         public = dict(self.api.repo)
-        for answer in ({"private": True, "visibility": "private"}, {"private": True, "visibility": "internal"},
-                       {"private": False, "visibility": "internal"}, {"private": None}, {"visibility": None}):
+        without_visibility = {name: value for name, value in public.items() if name != "visibility"}
+        no_longer_public, unclear = f"{REPO} isn't public under this name any more", "visibility could not be confirmed"
+        for answer, expected in (({"private": True, "visibility": "private"}, no_longer_public),
+                                 ({"private": True, "visibility": "internal"}, no_longer_public),
+                                 ({"private": False, "visibility": "internal"}, unclear), ({"private": None}, unclear),
+                                 ({"visibility": None}, unclear), ({}, unclear)):
             with self.subTest(answer=answer):
-                self.api.repo = {**public, **answer}
-                self.assertIn("visibility could not be confirmed", self.cli("sync", rc=2))
+                self.api.repo = {**(public if answer else without_visibility), **answer}
+                self.assertIn(expected, self.cli("sync", rc=2))
                 self.assertFalse((self.root/"README.md").exists() or (self.root/"data").exists())
 
     def test_a_repository_that_left_public_view_is_named_with_the_way_out(self):
@@ -220,7 +232,7 @@ class Run(unittest.TestCase):
         original_get, status = self.api.get, 404
         def get(path):
             if path == f"/repos/{REPO}":
-                raise MissingArtifact(f"GitHub returned HTTP {status} for {REPO}.")
+                raise NotPublicOnGitHub(f"GitHub returned HTTP {status} for {REPO}.")
             return original_get(path)
         with patch.object(self.api, "get", side_effect=get):
             for status in (301, 404):
@@ -241,8 +253,10 @@ class Run(unittest.TestCase):
     def test_missing_changed_and_reused_repository(self):
         self.cli("sync")
         original = self.outputs()
-        for changes in ({"id": 999}, {"visibility": "internal"}, {"full_name": "octo/replacement"}):
+        for changes in ({"id": 999}, {"visibility": "internal"}, {"full_name": "octo/replacement"},
+                        {"default_branch": "trunk"}):
             with self.subTest(changes=changes):
+                self.api.calls.clear()
                 self.api.repo_end = dict(self.api.repo, **changes)
                 self.cli("sync", rc=2)
                 self.assertEqual(self.outputs(), original)
@@ -277,7 +291,7 @@ class Run(unittest.TestCase):
         a, b = issue(4), issue(5)
         self.api.responses["#", 1] = page([a]), True
         self.api.responses["#", 2] = page([b, a]), False
-        self.assertEqual(search(self.api, REPO, "octo", "#", None), {REPO+"#4", REPO+"#5"})
+        self.assertEqual(set(search(self.api, REPO, "octo", 7, "#", None)), {REPO+"#4", REPO+"#5"})
         self.cli("sync")
         before = self.outputs()
         self.api.responses["#", 1] = page([b, a]), True
@@ -288,7 +302,7 @@ class Run(unittest.TestCase):
             self.api.responses["#", 1] = page([a]), True
             self.api.responses["#", 2] = replacement
             with self.assertRaises(Problem):
-                search(self.api, REPO, "octo", "#", None)
+                search(self.api, REPO, "octo", 7, "#", None)
             self.cli("sync", rc=2)
             self.assertEqual(self.outputs(), before)
 
@@ -316,6 +330,8 @@ class Run(unittest.TestCase):
         self.sync_on("2027-01-02")
         self.assertEqual(self.outputs(), refreshed)
         self.cli("check")
+        self.sync_on("2028-01-01")  # The same month, a year later.
+        self.assertEqual(json.loads(self.outputs()[0])["checked"], "2028-01-01")
 
     def test_sync_keeps_real_change_without_waiting_for_next_month(self):
         self.sync_on("2026-01-01")
@@ -380,10 +396,13 @@ class Run(unittest.TestCase):
     def test_edited_display_and_stale_lock_are_detected(self):
         self.cli("sync")
         readme = self.root/"README.md"
-        readme.write_text("Personal notes, not generated")
+        readme.write_bytes(readme.read_bytes().replace(b"\n", b"\r\n"))
         self.cli("check", rc=2)
-        self.cli("build", rc=2)
-        self.assertEqual(readme.read_text(), "Personal notes, not generated")
+        for text in ("Personal notes, not generated", f"My notes about the line {MARK}\n"):
+            readme.write_text(text)
+            self.cli("check", rc=2)
+            self.cli("build", rc=2)
+            self.assertEqual(readme.read_text(), text)
         (self.root/".fixlog.lock").touch()
         self.cli("sync", rc=2)
 
@@ -443,6 +462,28 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.cli("check")
 
+    def test_facts_that_only_github_knows_are_restored_by_a_sync_and_by_no_other_command(self):
+        self.cli("sync")
+        path = self.root/"data"/"records.json"
+        complete = self.outputs()
+        for missing in ("user_id", "author_id", "default_tip"):
+            with self.subTest(missing=missing):
+                records = json.loads(complete[0])
+                if missing == "default_tip":
+                    del records["repos"][REPO]["default_tip"]
+                if missing == "user_id":
+                    del records["user_id"]
+                if missing != "default_tip":
+                    for facts in records["items"].values():
+                        del facts["author_id"]
+                path.write_text(json.dumps(records))
+                before = self.outputs()
+                for command in ("build", "check", "review"):
+                    self.assertIn("run sync", self.cli(command, rc=2))
+                    self.assertEqual(self.outputs(), before)
+                self.cli("sync")
+                self.assertEqual(self.outputs(), complete)
+
     def test_external_file_never_used_as_generated_data(self):
         self.cli("sync")
         out = self.root/"README.md"
@@ -453,6 +494,10 @@ class Run(unittest.TestCase):
         out.symlink_to(source)
         self.cli("sync", rc=2)
         self.assertEqual(source.read_bytes(), original)
+        out.unlink()
+        elsewhere = (self.root/"data").rename(self.root/"elsewhere")
+        (self.root/"data").symlink_to(elsewhere)
+        self.assertIn("must not be symbolic links", self.cli("sync", rc=2))
 
     def test_profile_login_reused_never_inherits_old_history(self):
         self.cli("sync")
@@ -472,6 +517,61 @@ class Run(unittest.TestCase):
         self.cli("sync")
         self.assertIn(b"**Merged**", self.outputs()[1])
 
+    def set_author(self, ref, author):
+        """Give an artifact another author in GitHub's answer about it. The searches find nothing."""
+        for kind in "!#@":
+            self.api.responses[kind, 1] = ({"items": [], "total_count": 0, "incomplete_results": False}, False)
+        if "@" in ref:
+            self.api.commit_author = author
+        else:
+            (self.api.pulls[9] if "!" in ref else self.api.issues[4])["user"] = author
+
+    def test_an_answer_that_names_no_account_takes_the_credit_away(self):
+        # GitHub documents null for all three, and an empty object for a commit alone.
+        for ref, no_account in ((REPO+"!9", None), (REPO+"@"+SHA, None), (REPO+"@"+SHA, {})):
+            with self.subTest(ref=ref, answer=no_account):
+                self.entry["implementations"] = [{"ref": ref, "relation": "full"}]
+                self.save()
+                self.set_author(ref, {"login": "octo", "id": 7})
+                self.cli("sync")
+                self.assertEqual(json.loads(self.outputs()[0])["counted"], [REPO+"#4"])
+                self.set_author(ref, no_account)
+                self.cli("sync")
+                saved = json.loads(self.outputs()[0])
+                self.assertEqual(saved["counted"], [])
+                self.assertIsNone(saved["items"][ref]["author_id"])
+
+    def test_a_new_snapshot_without_an_author_id_is_not_saved(self):
+        self.cli("sync")
+        saved = self.outputs()
+
+        def collect_without_author_id(*arguments):
+            snapshot = collect(*arguments)
+            del snapshot["items"][REPO+"!9"]["author_id"]
+            return snapshot
+
+        with patch("fixlog.cli.collect", collect_without_author_id):
+            self.assertIn("Missing numeric account identity of an author", self.cli("sync", rc=2))
+        self.assertEqual(self.outputs(), saved)
+
+    def test_a_malformed_author_stops_the_sync_and_keeps_the_saved_fix(self):
+        # None of these says that there is no account, so none of them may take a credit away.
+        malformed = (False, True, 0, 7, "", "octo", [], [7], {"login": "octo"}, {"id": None}, {"id": 0}, {"id": True},
+                     {"id": "7"})
+        for ref in (REPO+"!9", REPO+"@"+SHA, REPO+"#4"):
+            self.entry["implementations"] = [{"ref": ref if "#" not in ref else REPO+"!9", "relation": "full"}]
+            self.save()
+            self.set_author(ref, {"login": "octo", "id": 7})
+            self.cli("sync")
+            before = self.outputs()
+            self.assertEqual(json.loads(before[0])["counted"], [REPO+"#4"])
+            for author in malformed if "@" in ref else (*malformed, {}):
+                with self.subTest(ref=ref, author=author):
+                    self.set_author(ref, author)
+                    self.assertIn("author identity", self.cli("sync", rc=2))
+                    self.assertEqual(self.outputs(), before)
+            self.set_author(ref, {"login": "octo", "id": 7})
+
     def test_saved_author_claim_must_match_numeric_identity(self):
         self.api.pulls[9] = pr(9, "another-author")
         self.cli("sync")
@@ -484,7 +584,7 @@ class Run(unittest.TestCase):
         path = self.root/"data"/"records.json"
         path.write_text(json.dumps(corrupt))
         before = self.outputs()
-        for cmd in ("build", "check"):
+        for cmd in ("build", "check", "sync"):
             with self.subTest(command=cmd):
                 error = self.cli(cmd, rc=2)
                 self.assertIn("does not match the author's identity", error)
@@ -505,9 +605,16 @@ class Run(unittest.TestCase):
         self.assertNotIn("do-not-publish", str(raised.exception))
 
     def test_curated_test_link_uses_exact_revision_and_never_earns_verification(self):
+        self.entry.update(tests=["tests/test_case.py#L7-L11"], test_source={"change": REPO+"!9", "revision": SHA})
+        self.assert_test_link_follows_the_revision()
+
+    def test_a_test_link_in_the_earlier_format_follows_the_revision_too(self):
         self.entry["regression_tests"] = [
             {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
         ]
+        self.assert_test_link_follows_the_revision()
+
+    def assert_test_link_follows_the_revision(self):
         self.save()
         self.cli("sync")
         doc = self.outputs()[1]
@@ -524,10 +631,12 @@ class Run(unittest.TestCase):
         self.assertNotIn(link, doc)
         self.assertIn(b"**Merged**", doc)
         self.assertNotIn(b"Verification attested", doc)
+        self.assertIn(f"Test links need review for {REPO}#4: tests/test_case.py#L7-L11.", self.cli("review"))
 
     def test_unmerged_pr_cache_cannot_supply_a_source_revision(self):
+        self.entry.update(tests=["tests/test_case.py"], test_source={"change": REPO+"!9", "revision": SHA})
         self.entry["regression_tests"] = [
-            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py"}
+            {"implementation": REPO+"!9", "revision": SHA, "path": "tests/earlier_format.py"}
         ]
         self.save()
         path = self.root/"data"/"records.json"
@@ -536,7 +645,7 @@ class Run(unittest.TestCase):
                 self.api.pulls[9].update(state=state, merged=False, merged_at=None)
                 self.cli("sync")
                 self.cli("check")
-                self.assertNotIn(f"/blob/{SHA}/tests/test_case.py".encode(), self.outputs()[1])
+                self.assertNotIn(f"/blob/{SHA}/tests/".encode(), self.outputs()[1])
                 cache = json.loads(path.read_bytes())
                 cache["items"][REPO+"!9"]["sha"] = SHA
                 path.write_text(json.dumps(cache))
@@ -552,12 +661,34 @@ class Run(unittest.TestCase):
     def test_invalid_source_link_cannot_change_published_files(self):
         self.cli("sync")
         before = self.outputs()
+        source = {"change": REPO+"!9", "revision": SHA}
+        for tests, test_source in (
+                (["https://elsewhere.example/test.py"], source), (["../test.py"], source), (["/tests/test_case.py"], source),
+                (["tests/test_case.py#L11-L7"], source), (["tests/test_case.py#L0"], source), ([], source), ([True], source),
+                (["tests/a.py", "tests/a.py"], source), (["tests/a.py"], None),
+                (["tests/a.py"], dict(source, change="other/project!9")), (["tests/a.py"], dict(source, change=REPO+"#4")),
+                (["tests/a.py"], dict(source, revision="main"))):
+            with self.subTest(tests=tests, test_source=test_source):
+                self.entry.update(tests=tests, test_source=test_source)
+                self.save()
+                self.cli("sync", rc=2)
+                self.assertEqual(before, self.outputs())
+
+    def test_invalid_test_link_in_the_earlier_format_cannot_change_published_files(self):
+        self.cli("sync")
+        before = self.outputs()
         good = {"implementation": REPO+"!9", "revision": SHA, "path": "tests/test_case.py", "lines": [7, 11]}
-        for bad in ({"path": "https://elsewhere.example/test.py"}, {"path": "../test.py"},
-                    {"path": "/tests/test_case.py"}, {"lines": [11, 7]}, {"lines": [True, 11]},
-                    {"implementation": REPO+"!10"}, {"revision": "main"}):
+        for bad in ({"path": "https://elsewhere.example/test.py"}, {"path": "../test.py"}, {"path": "tests/a.py#L1"},
+                    {"path": "/tests/test_case.py"}, {"lines": [11, 7]}, {"lines": [True, 11]}, {"lines": [7]},
+                    {"implementation": REPO+"!10"}, {"revision": "main"}, {"title": "an unknown field"}):
             with self.subTest(bad=bad):
                 self.entry["regression_tests"] = [dict(good, **bad)]
+                self.save()
+                self.cli("sync", rc=2)
+                self.assertEqual(before, self.outputs())
+        for bad_list in ({}, [good, good]):
+            with self.subTest(bad_list=bad_list):
+                self.entry["regression_tests"] = bad_list
                 self.save()
                 self.cli("sync", rc=2)
                 self.assertEqual(before, self.outputs())
@@ -571,6 +702,12 @@ class Run(unittest.TestCase):
         error = str(caught.exception)
         self.assertIn("octo/project", error)
         self.assertNotIn("omit-this", error)
+        failure = HTTPError("https://api.github.com/x", 500, "omit-this-reason", Message(), None)
+        with patch.object(transport._client, "open", side_effect=failure):
+            with self.assertRaises(Problem) as caught:
+                transport.get("/repos/octo/project/commits/omit-this-branch")
+        self.assertIn("octo/project", str(caught.exception))
+        self.assertNotIn("omit-this", str(caught.exception))
 
     def test_fresh_journal_explains_the_missing_snapshot_until_first_sync(self):
         self.root = self.root/"fresh-journal"
