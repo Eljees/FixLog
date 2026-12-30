@@ -347,7 +347,8 @@ def validate_snapshot(snapshot):
     suggested_links = set()
     for suggestion in suggestions:
         need_fields(suggestion, ("issue", "ref"))
-        issue, change = need_tracked_ref(suggestion["issue"], repositories, "#"), need_tracked_ref(suggestion["ref"], repositories, "!@")
+        issue = need_tracked_ref(suggestion["issue"], repositories, "#")
+        change = need_tracked_ref(suggestion["ref"], repositories, "!@")
         need(ref_parts(change)[0] == ref_parts(issue)[0], "Invalid review link suggestion.")
         need((issue, change) not in suggested_links, "Duplicate review link suggestion.")
         suggested_links.add((issue, change))
@@ -438,7 +439,9 @@ def label_and_date(entry, snapshot):
     issue_or_change = entry_subject(entry)
     subject_facts = snapshot["items"].get(issue_or_change)
     need(subject_facts is not None, "Missing refreshed subject; run sync.")
-    candidates = [(0, "Reported" if "issue" in entry and subject_facts["own"] else "No attributable implementation", subject_facts["date"])]
-    candidates.extend((rank, label, facts["date"]) for rank, label, _, facts in ranked_changes(entry, snapshot))
-    _, label, date = max(candidates, key=lambda q: (q[0], q[2], q[1]))
+    label_without_change = (
+        "Reported" if "issue" in entry and subject_facts["own"] else "No attributable implementation")
+    candidates = [(0, subject_facts["date"], label_without_change)]
+    candidates.extend((rank, facts["date"], label) for rank, label, _, facts in ranked_changes(entry, snapshot))
+    _, date, label = max(candidates)
     return label, date

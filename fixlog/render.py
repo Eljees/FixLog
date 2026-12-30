@@ -133,7 +133,8 @@ def source_notes(snapshot, row):
                      f"{entry['closing_record']}); issue label: {escaped_markdown(entry['bug_label'])}. "
                      "This is a linked closure, not a test result.")
     if "maintainer_record" in entry:
-        lines.append(f"- [Maintainer's public report]({github_url(row.issue_or_change)}#issuecomment-{entry['maintainer_record']}). "
+        comment_url = f"{github_url(row.issue_or_change)}#issuecomment-{entry['maintainer_record']}"
+        lines.append(f"- [Maintainer's public report]({comment_url}). "
                      "GitHub recorded references to the PR and merge, not an exact closing commit. "
                      "FixLog did not rerun the reported check.")
     test_links, stale_paths = test_links_and_stale_paths(entry, snapshot)

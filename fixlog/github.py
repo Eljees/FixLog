@@ -202,7 +202,8 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
         except MissingArtifact:
             continue  # Moved, deleted or made private since GitHub built its search index.
-        if author_id(commit) == user_id and issue in issues_after_closing_words(repository, commit["commit"].get("message")):
+        message = commit["commit"].get("message")
+        if author_id(commit) == user_id and issue in issues_after_closing_words(repository, message):
             issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
     return issues_and_commits
 
@@ -361,7 +362,8 @@ def collect(api, config, previous=None):
 
     def read_once(ref, *, optional=False):
         if ref not in artifacts_read:
-            facts, details = read_artifact(api, ref, user_id, facts_by_repository[ref_parts(ref)[0]], default_tips, optional)
+            repository_facts = facts_by_repository[ref_parts(ref)[0]]
+            facts, details = read_artifact(api, ref, user_id, repository_facts, default_tips, optional)
             saved_facts = previous.get("items", {}).get(ref, {})
             if facts and facts["state"] == "open" and "#" in ref and saved_facts.get("state") in ("closed", "reopened"):
                 facts["state"] = "reopened"
