@@ -32,12 +32,13 @@ You need one file in a new repository. FixLog writes the README and the records.
      contents: write
    jobs:
      fixlog:
-       uses: jguida941/FixLog/.github/workflows/fixlog.yml@d081da715abb46b9a08f9f53c54e6359b9de264a
+       uses: jguida941/FixLog/.github/workflows/fixlog.yml@492280f954b1699e8c64fe8f523a7af086d6d940
        with:
          bug_labels: bug
          # repositories: your-login/*, another-owner/project
          # months: 12
          # issue_titles: true
+         # layout: list
          # since: 2026-01-31
          # user: your-login
    ```

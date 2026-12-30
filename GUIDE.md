@@ -12,6 +12,7 @@ Edit the values under `with:` in `.github/workflows/fixlog.yml` and commit. To u
 | `bug_labels` | The issue labels that mark a bug, separated by commas. Put quotes around the line if a label holds a colon: `"bug, type: bug"` | `bug` |
 | `months` | How many calendar months the README lists, such as `12`. The current month counts as one. | All of them |
 | `issue_titles` | `true` to show the title that an issue has on GitHub, unless you typed your own | `Public issue #42` and the like |
+| `layout` | `list` to give each fix three short lines instead of a table row: its project and date, its title, and its links | `table` |
 | `since` | The first day to look for fixes, such as `2026-01-31` | No limit |
 | `user` | The GitHub login of the person whose fixes are listed | The account that owns the log |
 
@@ -20,6 +21,10 @@ If an organization owns the log's repository, set `user`, because FixLog lists o
 `months` only shortens the README's list. Older entries stay in `data/records.json` and a sync still checks them on GitHub, so a higher number lists them again. The README's first sentence says since when it lists fixes and how many there are in all. The months count back from the last saved check, which FixLog renews at least once a month.
 
 With `issue_titles: true`, your README shows words that other people may have written. Whoever can edit an issue on GitHub can change its title, and the next sync brings the change to your README. To keep one title as you want it, [type your own](#curate-one-entry). FixLog doesn't use a title that is longer than 240 characters or has invisible characters in it, as some emoji do.
+
+With `layout: list`, a fix looks like this. If a bug has no finished fix yet, its state stands in place of the fix, such as `Proposed` or `Reverted`.
+
+> **dijkstra-dashboard** · Dec 16, 2026<br>A\* could select a more expensive route at small coordinate scales<br>[Issue #6](https://github.com/jguida941/dijkstra-dashboard/issues/6) · [PR #16](https://github.com/jguida941/dijkstra-dashboard/pull/16) · [Regression test](https://github.com/jguida941/dijkstra-dashboard/blob/c9d1b4b1716781076e5abb51271a5fe4b579dd98/tests/core/test_astar_order.py#L27-L44)
 
 The same settings can stand in `fixlog.json` instead, where `repositories` and `bug_labels` are lists, `months` is a number, and `issue_titles` is `true` or `false`: `"repositories": ["your-login/*"], "months": 12, "issue_titles": true`. If a setting stands in both files, the values have to be the same. Otherwise FixLog stops and names the setting.
 
@@ -30,7 +35,7 @@ You only need this to link a test, add a fix by hand or look through suggestions
 ```sh
 python3 -m venv "$HOME/.venvs/fixlog"
 . "$HOME/.venvs/fixlog/bin/activate"
-python -m pip install 'git+https://github.com/jguida941/FixLog.git@d081da715abb46b9a08f9f53c54e6359b9de264a'
+python -m pip install 'git+https://github.com/jguida941/FixLog.git@492280f954b1699e8c64fe8f523a7af086d6d940'
 ```
 
 Run the commands in a clone of your log, after the first run on GitHub. The records hold the settings that the run used, so `fixlog sync` and `fixlog check` on your computer use the same ones. After you change the workflow file, push it, let GitHub run it and pull the result; until then the commands stop and say so. `fixlog add` and `fixlog exclude` keep your own entries in `fixlog.json` and create it if needed.
@@ -49,7 +54,7 @@ jobs:
     concurrency: fixlog-public-history
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: jguida941/FixLog@d081da715abb46b9a08f9f53c54e6359b9de264a
+      - uses: jguida941/FixLog@492280f954b1699e8c64fe8f523a7af086d6d940
         with:
           commit: true
 ```

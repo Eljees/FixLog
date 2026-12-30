@@ -1,0 +1,176 @@
+"""With "layout": "list" the README gives each entry three short lines instead of a table row."""
+
+import json
+from pathlib import Path
+import re
+import unittest
+
+from fixlog.model import Problem, validated_config
+from fixlog.render import render
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE_LOG, GUIDE = ROOT / "tests/example_log", ROOT / "GUIDE.md"
+LAMP, COMPASS, PROJECT = [
+    f"https://github.com/{name}" for name in ("octo/lamp", "octo/compass", "example/project")
+]
+
+
+class Layout(unittest.TestCase):
+    def setUp(self):
+        self.config = json.loads((EXAMPLE_LOG / "fixlog.json").read_text(encoding="utf-8"))
+        self.snapshot = json.loads((EXAMPLE_LOG / "data/records.json").read_text(encoding="utf-8"))
+
+    def readme(self, **settings):
+        return render(validated_config({**self.config, **settings}), self.snapshot)
+
+    def listed_entries(self, **settings):
+        history = self.readme(layout="list", **settings).split("## History\n\n")[1]
+        return history.split("\n\n<details>")[0].split("\n\n")
+
+    def whole_list(self):
+        return "\n\n".join(self.listed_entries())
+
+    def entry_titled(self, title):
+        [entry] = [entry for entry in self.config["entries"] if entry["title"] == title]
+        return entry
+
+    def test_a_table_stays_what_it_was_unless_a_list_is_asked_for(self):
+        table = (EXAMPLE_LOG / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(self.readme(), table)
+        self.assertEqual(self.readme(layout="table"), table)
+
+    def test_an_entry_has_its_project_and_date_its_problem_and_its_links(self):
+        change = "5" * 40
+        self.assertIn(
+            "**example/project** · Jan 31, 2026<br>"
+            "A page without a title stopped the build<br>"
+            f"[Issue #10]({PROJECT}/issues/10) · [PR #11]({PROJECT}/pull/11) · "
+            f"[Regression test]({PROJECT}/blob/{change}/tests/test_titles.py#L5-L9)",
+            self.listed_entries(),
+        )
+
+    def test_an_own_project_goes_without_its_owner_and_every_test_has_a_link(self):
+        change = "1" * 40
+        self.assertIn(
+            "**lamp** · Mar 4, 2026<br>"
+            "The lamp stayed on after a power cut<br>"
+            f"[Issue #1]({LAMP}/issues/1) · [Commit 111111111]({LAMP}/commit/{change}) · "
+            f"[Regression test]({LAMP}/blob/{change}/tests/test%20power%20%5Bold%5D.py) · "
+            f"[Regression test 2]({LAMP}/blob/{change}/tests/test_power.py#L10-L20)",
+            self.listed_entries(),
+        )
+
+    def test_an_entry_without_an_issue_links_its_change_once(self):
+        self.assertIn(
+            "**compass** · Feb 20, 2026<br>North and south were swapped<br>"
+            f"[Commit aaaaaaaaa]({COMPASS}/commit/{'a' * 40})",
+            self.listed_entries(),
+        )
+
+    def test_an_entry_without_a_finished_fix_says_its_state(self):
+        entries = self.listed_entries()
+        for title, issue, state in (
+            ("The timer ran backwards", f"[Issue #43]({LAMP}/issues/43)", "Reverted"),
+            ("The dial was drawn twice", f"[Issue #32]({COMPASS}/issues/32)", "Proposed"),
+            (
+                "Long file names were cut",
+                f"[Issue #13]({PROJECT}/issues/13)",
+                "Partial contribution",
+            ),
+            ("Search found nothing in long pages", f"[Issue #45]({PROJECT}/issues/45)", "Reported"),
+        ):
+            with self.subTest(state=state):
+                [entry] = [entry for entry in entries if f"<br>{title}<br>" in entry]
+                self.assertTrue(entry.endswith(f"<br>{title}<br>{issue} · {state}"), entry)
+
+    def test_the_date_names_its_month(self):
+        names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        for month, name in enumerate(names, 1):
+            with self.subTest(month=month):
+                self.snapshot["items"]["octo/compass!22"]["date"] = f"2025-{month:02}-09"
+                self.assertIn(f"**compass** · {name} 9, 2025<br>The dial was", self.whole_list())
+
+    def test_the_name_of_a_project_stays_plain_text(self):
+        for repository, shown in (
+            ("octo/_lamp_", r"\_lamp\_"),
+            ("ex-ample/la_mp", r"ex-ample/la\_mp"),
+        ):
+            with self.subTest(repository=repository):
+                self.setUp()
+                self.config, self.snapshot = json.loads(
+                    json.dumps([self.config, self.snapshot]).replace("example/project", repository)
+                )
+                self.assertIn(f"**{shown}** · Jan 31, 2026<br>", self.whole_list())
+                self.assertIn(f"| 2026‑01‑31 | {shown} |", self.readme())
+
+    def test_two_changes_that_share_the_fix_are_both_linked(self):
+        first, second = "example/project!11", "example/project!16"
+        self.snapshot["items"][second]["date"] = self.snapshot["items"][first]["date"]
+        entry = self.entry_titled("A page without a title stopped the build")
+        entry["implementations"].append({"ref": second, "relation": "full"})
+        entry["regression_tests"] = []
+        self.assertIn(
+            f"<br>[Issue #10]({PROJECT}/issues/10) · [PR #11]({PROJECT}/pull/11) · "
+            f"[PR #16]({PROJECT}/pull/16)",
+            self.whole_list(),
+        )
+
+    def test_the_list_has_the_entries_of_the_table_in_the_same_order(self):
+        issue_or_change_url = r"\(https://github\.com/([\w/]+(?:issues|commit)/\w+)\)"
+        table_rows = self.readme().split("| --- |\n")[1].split("\n\n")[0].splitlines()
+        in_table = [re.search(issue_or_change_url, row)[1] for row in table_rows]
+        in_list = [re.search(issue_or_change_url, entry)[1] for entry in self.listed_entries()]
+        self.assertEqual(in_list, in_table)
+        self.assertEqual(len(in_list), 18)
+
+    def test_the_rest_of_the_readme_stays_the_same(self):
+        above_table, below_table = re.split(r"(?s)\| Date .+?(?=\n\n<details>)", self.readme())
+        above_list, below_list = re.split(
+            r"(?s)(?<=## History\n\n).+?(?=\n\n<details>)", self.readme(layout="list")
+        )
+        self.assertEqual(below_list, below_table)
+        self.assertIn(". The table links problems, changes and tests ", above_table)
+        self.assertEqual(above_list, above_table.replace("The table links", "The list links"))
+
+    def test_a_typed_title_stays_plain_text_on_its_own_line(self):
+        entry = self.entry_titled("The dial was drawn twice")
+        for title, shown in (
+            ("# 1. *Not* a heading", r"\# 1. \*Not\* a heading"),
+            ("- <b>a|b</b> [c](d)", r"- &lt;b&gt;a\|b&lt;/b&gt; \[c\](d)"),
+        ):
+            with self.subTest(title=title):
+                entry["title"] = title
+                self.assertIn(
+                    f"**compass** · Jan 12, 2026<br>{shown}<br>"
+                    f"[Issue #32]({COMPASS}/issues/32) · Proposed",
+                    self.listed_entries(),
+                )
+
+    def test_a_title_from_github_links_its_issue(self):
+        self.snapshot["auto"]["octo/lamp#4"]["title"] = "See www.example.com for $x$"
+        self.assertIn(
+            "**lamp** · Feb 11, 2026<br>"
+            f"[See www.example.com for $x$]({LAMP}/issues/4)<br>"
+            f"[Issue #4]({LAMP}/issues/4) · [PR #5]({LAMP}/pull/5)",
+            self.listed_entries(issue_titles=True),
+        )
+        self.assertNotIn("example.com", self.readme(layout="list"))
+
+    def test_the_guide_shows_an_entry_that_looks_like_the_ones_in_a_list(self):
+        look = (
+            r"\*\*[^*]+\*\* · [A-Z][a-z]{2} \d+, \d{4}<br>[^<]+<br>\[Issue #\d+\]\(\S+\) · "
+            r"\[PR #\d+\]\(\S+\) · \[Regression test\]\(\S+\)"
+        )
+        [shown_entry] = re.findall(r"(?m)^> (.+<br>.+)$", GUIDE.read_text(encoding="utf-8"))
+        self.assertRegex(shown_entry, f"^{look}$")
+        self.assertTrue([entry for entry in self.listed_entries() if re.fullmatch(look, entry)])
+
+    def test_another_layout_is_refused(self):
+        for value in ("grid", "List", "", "table ", None, True, ["list"], {}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(Problem, '^The "layout" must be "table" or "list".$'):
+                    self.readme(layout=value)
+
+
+if __name__ == "__main__":
+    unittest.main()

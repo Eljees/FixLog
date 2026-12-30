@@ -144,12 +144,32 @@ class WorkflowSettings(unittest.TestCase):
                     b"| [DO-NOT-EXPORT: title of issue 4](" in self.outputs()[1], value
                 )
 
+    def test_the_layout_of_the_workflow_is_a_table_or_a_list(self):
+        self.on_github("sync")
+        table = self.outputs()
+        for text in ("grid", "true", "table, list", "lists"):
+            with self.subTest(text=text):
+                self.assertIn(
+                    'The "layout" must be "table" or "list".',
+                    self.on_github("sync", rc=2, layout=text),
+                )
+                self.assertEqual(self.outputs(), table)
+        for text, value in (("list", "list"), (" List ", "list"), ("table", "table")):
+            with self.subTest(text=text):
+                self.on_github("sync", layout=text)
+                self.assertEqual(self.records()["workflow"]["values"], {"layout": value})
+                self.assertEqual(
+                    b"**compass** \xc2\xb7 Jan 10, 2026<br>" in self.outputs()[1], value == "list"
+                )
+                self.assertEqual(b"| Date | Project |" in self.outputs()[1], value == "table")
+
     def test_a_computer_uses_the_values_that_github_handed_over(self):
         for values in (
             {},
             {"repositories": "octo/lamp"},
             {"months": "1"},
             {"issue_titles": "true"},
+            {"layout": "list"},
         ):
             with self.subTest(values=values):
                 self.on_github("sync", **values)
