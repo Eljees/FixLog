@@ -289,6 +289,7 @@ def validate_entry(entry, sources, excluded_refs):
 
 class ChangeState(NamedTuple):
     kind: str
+    on_default_branch: bool | None  # What a comparison with the default branch showed. None: they weren't compared.
     credit_rank: int
     label: str
     description: str
@@ -299,18 +300,19 @@ ISSUE_STATES = {"open", "closed", "reopened"}
 # Each state that the records can hold for a pull request (!) or a commit (@). The change with the highest rank gives
 # a record its label; only CURRENT_CREDIT counts as a fix. Ranks 1, 5 and 6 come from ranked_changes.
 CHANGE_STATES = {
-    "closed-unmerged": ChangeState("!", 2, "Closed without merge", "closed without merge"),
-    "open": ChangeState("!", 3, "Proposed", "open proposal"),
+    "closed-unmerged": ChangeState("!", None, 2, "Closed without merge", "closed without merge"),
+    "open": ChangeState("!", None, 3, "Proposed", "open proposal"),
     "merged-not-contained": ChangeState(
-        "!", 4, "Historical merge only", "historically merged; revision absent from the observed default branch"),
-    "merged-other": ChangeState("!", 4, "Merged into another branch", "merged into another branch"),
+        "!", False, 4, "Historical merge only", "historically merged; revision absent from the observed default branch"),
+    "merged-other": ChangeState("!", None, 4, "Merged into another branch", "merged into another branch"),
     "merged-default": ChangeState(
-        "!", CURRENT_CREDIT, "Merged", "merged; revision present on the observed default branch"),
-    "other": ChangeState("@", 4, "Outside default branch", "outside the default branch"),
-    "default": ChangeState("@", CURRENT_CREDIT, "On default branch", "on the default branch"),
+        "!", True, CURRENT_CREDIT, "Merged", "merged; revision present on the observed default branch"),
+    "other": ChangeState("@", False, 4, "Outside default branch", "outside the default branch"),
+    "default": ChangeState("@", True, CURRENT_CREDIT, "On default branch", "on the default branch"),
 }
-ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meaning.credit_rank == CURRENT_CREDIT}
-COMPARED_WITH_DEFAULT_BRANCH = ON_DEFAULT_BRANCH | {"merged-not-contained", "other"}
+ON_DEFAULT_BRANCH = {state for state, meaning in CHANGE_STATES.items() if meaning.on_default_branch}
+COMPARED_WITH_DEFAULT_BRANCH = {
+    state for state, meaning in CHANGE_STATES.items() if meaning.on_default_branch is not None}
 
 
 def validate_snapshot(snapshot, *, before_sync=False):

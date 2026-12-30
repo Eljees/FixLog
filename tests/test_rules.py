@@ -1,6 +1,6 @@
 import unittest
 
-from fixlog.model import label_and_date
+from fixlog.model import CHANGE_STATES, COMPARED_WITH_DEFAULT_BRANCH, ON_DEFAULT_BRANCH, label_and_date
 
 
 class Rules(unittest.TestCase):
@@ -22,6 +22,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.answer(), "Reported")
         self.state["items"][self.pr]["own"] = True
         self.assertEqual(self.answer(), "Merged")
+
+    def test_only_a_comparison_puts_a_change_on_the_default_branch(self):
+        # Which changes count as a fix is a separate choice, so a new rank must not move any of these.
+        self.assertEqual({state: meaning.on_default_branch for state, meaning in CHANGE_STATES.items()}, {
+            "merged-default": True, "default": True, "merged-not-contained": False, "other": False,
+            "open": None, "closed-unmerged": None, "merged-other": None})
+        self.assertEqual(ON_DEFAULT_BRANCH, {"merged-default", "default"})
+        self.assertEqual(COMPARED_WITH_DEFAULT_BRANCH, {"merged-default", "default", "merged-not-contained", "other"})
 
     def test_unrelated_merge(self):
         self.entry["implementations"][0]["relation"] = "reference"
