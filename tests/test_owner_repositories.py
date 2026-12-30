@@ -55,6 +55,20 @@ class OwnerRepositories(unittest.TestCase):
         self.cli("sync")
         self.assertEqual((self.credited_changes(), self.outputs()[1]), (credited, readme))
 
+    def test_a_text_edited_between_two_searches_that_find_it_still_closes_the_issue(self):
+        self.track("octo/*", "octo/lamp")
+        pull_request, search_page = self.github.pulls["octo/lamp", 6], self.github.search_page
+
+        def search_page_then_edit_the_text(endpoint, query):
+            page = json.loads(json.dumps(search_page(endpoint, query)))
+            if "is:pr" in query["q"]:
+                pull_request["body"] = "Refs #5"
+            return page
+
+        with patch.object(self.github, "search_page", search_page_then_edit_the_text):
+            self.cli("sync")
+        self.assertEqual(self.credited_changes().get("octo/lamp#5"), "octo/lamp!6")
+
     def test_it_reads_and_saves_only_the_repositories_with_a_link_to_check(self):
         self.cli("sync")
         self.assertEqual(sorted(self.records()["repos"]), ["octo/compass", "octo/lamp"])

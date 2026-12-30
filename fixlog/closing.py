@@ -9,7 +9,7 @@ from .model import (MissingArtifact, ON_DEFAULT_BRANCH, Problem, REPOSITORY_PATT
 CLOSING_WORDS = re.compile(
     rf"\b(?P<partial>(?:partially|partly)\s+)?"
     rf"(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed))\b:?\s+"
-    rf"(?:https://github\.com/(?P<linked_repository>{REPOSITORY_PATTERN})/issues/|(?P<repository>{REPOSITORY_PATTERN})?#)"
+    rf"(?a:https://github\.com/(?P<linked_repository>{REPOSITORY_PATTERN})/issues/|(?P<repository>{REPOSITORY_PATTERN})?#)"
     rf"(?P<number>[1-9][0-9]*)(?![\w/-])",
     re.IGNORECASE,
 )

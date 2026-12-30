@@ -79,15 +79,16 @@ class MaintainerLinks(unittest.TestCase):
 
     def test_an_issue_with_a_label_of_any_spelling_is_not_unlabeled(self):
         # The emoji holds an invisible joining character, which FixLog refuses in text that a user types.
-        for name in ("devex", "\U0001F469\u200D\U0001F4BB devex"):
-            with self.subTest(name=name):
-                self.api.issues[4]["labels"] = [{"name": name}]
+        # GitHub's API description allows a label to be its name alone.
+        for label in ({"name": "devex"}, {"name": "\U0001F469\u200D\U0001F4BB devex"}, "devex"):
+            with self.subTest(label=label):
+                self.api.issues[4]["labels"] = [label]
                 self.assert_only_suggestion(self.observe())
 
     def test_an_issue_without_a_label_list_is_not_unlabeled(self):
         self.assert_report(self.observe())
         saved = self.outputs()
-        for issue_fields in ({}, {"labels": None}):
+        for issue_fields in ({}, {"labels": None}, {"labels": {}}, {"labels": ""}, {"labels": [{}]}, {"labels": [None]}):
             with self.subTest(issue_fields=issue_fields):
                 self.api.issues[4].pop("labels", None)
                 self.api.issues[4].update(issue_fields)

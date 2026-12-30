@@ -549,6 +549,7 @@ class Closure(unittest.TestCase):
             ("Partially fixes #4.\nRefs #5.\nFixes outsider/project#6", []),
             ("The first pass partly closes #4, but resolves #5.", [5]),
             ("Fixes #4abc or Fixes #5/another-path.", []),
+            ("Fixes http\u017f://github.com/"+REPO+"/issues/4", []),  # A letter that ignores case like an s.
         ):
             with self.subTest(text=text):
                 self.assertEqual(issues_after_closing_words(REPO, text), {f"{REPO}#{n}" for n in numbers})

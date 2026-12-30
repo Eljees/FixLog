@@ -209,8 +209,8 @@ def commits_that_closed_bugs(api, source, user_id, allowed_bug_labels, since):
             commit, _ = api.get(f"/repos/{repository}/commits/{closing_sha}")
         except MissingArtifact:
             continue  # Moved, deleted or made private since GitHub built its search index.
-        message = commit["commit"].get("message")
-        if author_id(commit, "@") == user_id and issue in issues_after_closing_words(repository, message):
+        if author_id(commit, "@") == user_id and issue in issues_after_closing_words(
+                repository, commit["commit"].get("message")):
             issues_and_commits.append((issue, f"{repository}@{closing_sha}"))
     return issues_and_commits
 
@@ -260,6 +260,13 @@ def read_artifact(api, ref, user_id, repository_facts, default_tips, optional=Fa
     return {"own": author == user_id, "author_id": author, **facts}, details
 
 
+def label_names(issue_answer):
+    """The names of an issue's labels, for comparing. GitHub's API description allows a label to be its name alone."""
+    need(isinstance(issue_answer.get("labels"), list), "Missing list of issue labels.")
+    names = [label if isinstance(label, str) else label["name"] for label in issue_answer["labels"]]
+    return {name.casefold() for name in names}
+
+
 def issue_facts(answer, number):
     state = answer.get("state")
     need(answer.get("number") == number and "pull_request" not in answer and state in ("open", "closed"),
@@ -269,7 +276,7 @@ def issue_facts(answer, number):
     date = utc_day(answer["closed_at"] if state == "closed" else answer["created_at"])
     return {"state": state, "date": date}, {
         "reason": answer.get("state_reason"), "closed_at": answer.get("closed_at"),
-        "labels": {label["name"].casefold() for label in answer["labels"]}}
+        "labels": label_names(answer)}
 
 
 def commit_facts(api, answer, repository, sha, repository_facts, default_tips):
@@ -335,7 +342,7 @@ def collect(api, config, previous=None):
             for ref, text in search(api, source, user, user_id, kind, config.get("since")).items():
                 found_refs.add(ref)
                 for issue, says_it_closes in mentioned_issues(ref, text).items():
-                    mentions[issue][ref] = says_it_closes
+                    mentions[issue][ref] = says_it_closes or mentions[issue].get(ref, False)
         if wildcard_owner(source):
             for issue, commit in commits_that_closed_bugs(api, source, user_id, bug_labels(config), config.get("since")):
                 found_refs.add(commit)
