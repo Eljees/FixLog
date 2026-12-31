@@ -186,14 +186,29 @@ class Run(unittest.TestCase):
         self.cli("sync")
         records, readme = self.outputs()
         path = self.root / "data/records.json"
-        self.api.calls.clear()
 
-        for command in ("check", "sync"):
-            with self.subTest(command=command):
-                path.write_bytes(b"null\n")
-                self.assertIn("data/records.json", self.cli(command, rc=2))
-                self.assertEqual(self.api.calls, [])
-                self.assertEqual(self.outputs(), (b"null\n", readme))
+        inputs = (
+            b"null",
+            b"null\n",
+            b" \t\r\nnull \r\n",
+            "null".encode("utf-8-sig"),
+            "null".encode("utf-16"),
+            "null".encode("utf-16-le"),
+            "null".encode("utf-16-be"),
+            "null".encode("utf-32"),
+            "null".encode("utf-32-le"),
+            "null".encode("utf-32-be"),
+        )
+        for payload in inputs:
+            for args in (("check",), ("sync",), ("sync", "--changes-only")):
+                with self.subTest(payload=payload, args=args):
+                    self.api.calls.clear()
+                    path.write_bytes(payload)
+                    with patch("fixlog.cli.writer_lock") as lock:
+                        self.assertIn("data/records.json", self.cli(*args, rc=2))
+                    lock.assert_not_called()
+                    self.assertEqual(self.api.calls, [])
+                    self.assertEqual(self.outputs(), (payload, readme))
 
         path.write_bytes(records)
         self.cli("sync")
