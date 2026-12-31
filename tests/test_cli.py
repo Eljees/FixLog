@@ -181,6 +181,25 @@ class Run(unittest.TestCase):
     def outputs(self):
         return tuple((self.root / p).read_bytes() for p in ("data/records.json", "README.md"))
 
+    def test_null_records_are_not_a_first_run(self):
+        self.assertIn("No records yet", self.cli("check", rc=2))
+        self.cli("sync")
+        records, readme = self.outputs()
+        path = self.root / "data/records.json"
+        self.api.calls.clear()
+
+        for command in ("check", "sync"):
+            with self.subTest(command=command):
+                path.write_bytes(b"null\n")
+                self.assertIn("data/records.json", self.cli(command, rc=2))
+                self.assertEqual(self.api.calls, [])
+                self.assertEqual(self.outputs(), (b"null\n", readme))
+
+        path.write_bytes(records)
+        self.cli("sync")
+        self.cli("check")
+        self.assertEqual(self.outputs(), (records, readme))
+
     def test_roundtrip_and_curation(self):
         authored = (self.root / "fixlog.json").read_bytes()
         self.cli("sync")
